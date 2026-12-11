@@ -16,6 +16,8 @@
   const ROOM_RE = /^#r=([a-z0-9]{16,40})$/;
   // Dirección pública de la base de datos en vivo (config.js). Vacía = solo en este teléfono.
   const FIREBASE_URL = String((window.MERCADO_CONFIG || {}).firebaseUrl || '').replace(/\/+$/, '');
+  // Sala fija (config.js): si existe, el enlace normal de la app entra directo a esa lista en vivo.
+  const DEFAULT_ROOM = /^[a-z0-9]{16,40}$/.test(String((window.MERCADO_CONFIG || {}).defaultRoom || '')) ? window.MERCADO_CONFIG.defaultRoom : '';
   const TAB_ORDER = ['lista', 'facturas', 'cuentas', 'grupo'];
   const MAX_TEXT = 80;
   const MAX_AMOUNT = 1e9;
@@ -66,6 +68,7 @@
   let joining = false; // true mientras llega la primera copia de la sala
   let syncedFlat = {}; // lo último que se sabe que está (o va camino) en la sala
   let pendingRender = false;
+  let keepTicks = null; // lo marcado en este teléfono antes de entrar a la sala fija, para no perderlo
   const photoUrls = new Map(); // clave de foto -> object URL
 
   /* ---------- estado ---------- */
@@ -308,6 +311,7 @@
     if (!tree.people || !Object.keys(tree.people).length) {
       if (first) { // sala nueva o vacía: este teléfono sube su lista
         joining = false;
+        keepTicks = null;
         syncedFlat = {};
         pushDiff();
         uploadAllPhotos();
@@ -320,6 +324,14 @@
     state = incoming;
     if (!byId(me)) me = state.people[0].id;
     syncedFlat = Sync.flatten(toTree(state));
+    if (keepTicks) { // primera vez en la sala fija: conserva lo que este teléfono ya había marcado
+      keepTicks.forEach(function (tick) {
+        const item = state.items.find(function (i) { return i.id === tick.id; });
+        if (item && !item.done) { item.done = true; item.by = byId(tick.by) ? tick.by : null; }
+      });
+      keepTicks = null;
+      pushDiff();
+    }
     save();
     renderSoon();
     fetchMissingPhotos();
@@ -374,7 +386,7 @@
 
   async function shareLive() {
     try {
-      const url = location.origin + location.pathname + '#r=' + room;
+      const url = location.origin + location.pathname + (room === DEFAULT_ROOM ? '' : '#r=' + room);
       if (navigator.share) { await navigator.share({ title: 'Mercado del Parche', url: url }); return; }
       await navigator.clipboard.writeText(url);
       toast('Enlace copiado. Pégalo en el grupo.');
@@ -942,6 +954,7 @@
     const invite = ROOM_RE.exec(location.hash);
     if (invite) {
       history.replaceState(null, '', location.pathname);
+      if (DEFAULT_ROOM) return; // con sala fija todos están ya en la misma lista
       if (!FIREBASE_URL) { toast('La lista en vivo no está configurada'); return; }
       if (invite[1] === room) return;
       if ((room || localStorage.getItem(STORAGE_KEY)) &&
@@ -997,7 +1010,7 @@
       h('p', { class: 'hint' }, 'Los cambios se guardan y aparecen solos en todos los teléfonos. Sin señal puedes seguir marcando: se envían al volver la conexión. ' +
         'Cualquiera que tenga el enlace puede ver y cambiar la lista, así que compártelo solo en el grupo.'),
       h('button', { type: 'button', class: 'primary wide', onclick: shareLive }, '🔗 Compartir enlace de la lista en vivo'),
-      h('div', { class: 'row gap' },
+      room !== DEFAULT_ROOM && h('div', { class: 'row gap' },
         h('button', { type: 'button', class: 'ghost danger', onclick: async function () {
           if (await ask('¿Salir de la lista en vivo? Este teléfono conserva una copia, pero deja de recibir y enviar cambios.')) leaveRoom();
         } }, 'Salir de la lista en vivo')),
@@ -1110,6 +1123,13 @@
     const savedRoom = localStorage.getItem(ROOM_KEY);
     if (FIREBASE_URL && savedRoom && /^[a-z0-9]{16,40}$/.test(savedRoom)) room = savedRoom;
     render(); // la lista se ve detrás si hay que preguntar algo
+    if (FIREBASE_URL && DEFAULT_ROOM) {
+      const returning = savedRoom === DEFAULT_ROOM;
+      room = DEFAULT_ROOM;
+      localStorage.setItem(ROOM_KEY, room);
+      if (!returning) keepTicks = state.items.filter(function (i) { return i.done; }).map(function (i) { return { id: i.id, by: i.by }; });
+      connectLive(!returning);
+    }
     await importFromHash();
     if (room && !live) connectLive(false);
     window.addEventListener('hashchange', function () { importFromHash().then(render); });

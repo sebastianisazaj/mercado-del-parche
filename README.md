@@ -33,6 +33,9 @@ Todos los que abran ese enlace ven los cambios al instante. La app habla con la 
 (`sync.js`, sin SDK): lee con `EventSource` y escribe solo la entidad que cambió, para que dos personas no se pisen.
 Sin señal, los cambios quedan en cola y se envían al volver la conexión.
 
+Si `config.js` además tiene `defaultRoom`, el enlace normal de la app entra directo a esa lista fija, sin invitación.
+Ese código queda público en este repositorio, así que cualquiera que encuentre la app puede ver y editar la lista.
+
 No hay inicio de sesión: quien tenga el enlace de la sala puede ver y editar. Reglas de la base de datos:
 
 ```json
