@@ -51,8 +51,9 @@
   // Para listas guardadas con la versión anterior, que usaba emojis.
   const OLD_EMOJI = { '🥑': 'avocado', '💖': 'heart', '🕶️': 'glasses', '🔥': 'flame', '🍻': 'beer' };
 
-  const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
-  const fmt = function (n) { return money.format(Math.round(n)); };
+  // Pesos colombianos sin decimales, con coma para los miles: $ 250,000
+  const money = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+  const fmt = function (n) { const v = Math.round(n); return (v < 0 ? '-' : '') + '$ ' + money.format(Math.abs(v)); };
   const uid = function () { return Math.random().toString(36).slice(2, 10); };
   const $ = function (id) { return document.getElementById(id); };
 
@@ -947,7 +948,7 @@
     editingBill = bill;
     $('billTitle').textContent = bill ? 'Editar factura' : 'Nueva factura';
     $('billDesc').value = bill ? bill.desc : '';
-    $('billAmount').value = bill ? bill.amount.toLocaleString('es-CO') : '';
+    $('billAmount').value = bill ? bill.amount.toLocaleString('en-US') : '';
     $('billPhoto').value = '';
     $('billError').textContent = '';
     $('billPhotoNote').textContent = bill && bill.hasPhoto ? 'Ya tiene foto. Elige otra solo si quieres cambiarla.' : 'Se guarda reducida en este teléfono.';
@@ -1337,7 +1338,7 @@
     $('photoClose').addEventListener('click', function () { $('photoDialog').close(); });
     $('billAmount').addEventListener('input', function (ev) {
       const digits = ev.target.value.replace(/\D/g, '').slice(0, 10);
-      ev.target.value = digits ? Number(digits).toLocaleString('es-CO') : '';
+      ev.target.value = digits ? Number(digits).toLocaleString('en-US') : '';
     });
     $('view').addEventListener('focusout', function () {
       if (!pendingRender) return;
