@@ -1,0 +1,48 @@
+# 🔥 Mercado del Parche
+
+Lista de compras compartida para el paseo, con facturas con foto y cuentas claras al estilo Tricount.
+Proyecto personal, sin servidor y sin dependencias: HTML, CSS y JavaScript puro.
+
+## Qué hace
+
+- **Lista**: checklist por categorías. Al marcar algo queda la cara de quien lo compró. Si alguien agrega o cambia un producto, aparece un punto de su color y su nombre.
+- **Facturas**: valor, quién pagó, entre quiénes se divide y foto del recibo.
+- **Cuentas**: balance de cada persona y las transferencias mínimas para quedar a paz y salvo, con las fórmulas a la vista.
+- **Grupo**: nombres, íconos y fotos de las personas; enlace para compartir tu versión.
+
+## Las fórmulas
+
+```
+parte de una factura = valor ÷ nº de personas que participan
+pagó(p)              = suma de las facturas que pagó p
+leToca(p)            = suma de sus partes en las facturas donde participa
+balance(p)           = pagó(p) − leToca(p) + envió(p) − recibió(p)
+```
+
+Liquidación: cada balance se redondea al peso; quien más debe le paga a quien más le deben
+`mín(deuda, saldo a favor)` y se repite hasta que todos queden en cero (máximo personas − 1 transferencias).
+El código está en [`split.js`](split.js) y las pruebas en [`tests/split.test.js`](tests/split.test.js).
+
+## Dónde viven los datos
+
+No hay servidor. La lista, las facturas y los pagos se guardan en el navegador de cada teléfono (`localStorage`)
+y las fotos en `IndexedDB`. Para sincronizar, usa **Grupo → Compartir enlace**: el enlace lleva tu versión comprimida
+y quien lo abre decide si reemplaza la suya. Las fotos no viajan en el enlace.
+
+## Correr y probar
+
+```
+python -m http.server 3210     # abrir http://localhost:3210
+node --test tests/split.test.js
+```
+
+## Seguridad
+
+- Content-Security-Policy estricta (`default-src 'none'`, sin `unsafe-inline` ni `unsafe-eval`; `blob:` solo para mostrar las fotos locales).
+- El DOM se arma con `textContent`, nunca con `innerHTML`; todo dato importado se valida campo por campo.
+- Sin secretos, sin llamadas de red, sin librerías externas.
+
+## Uso de IA
+
+Todo el código de este repositorio (`index.html`, `styles.css`, `app.js`, `split.js`, pruebas y este README)
+fue generado con Claude Code (Claude, Anthropic) y debe revisarse como código de un tercero.

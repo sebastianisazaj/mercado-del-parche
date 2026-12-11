@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#1f1a17">
+  <title>Mercado del Parche</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="flame" aria-hidden="true">🔥</span>
+      <div>
+        <h1>Mercado del Parche</h1>
+        <p id="subtitle">Lista, facturas y cuentas claras</p>
+      </div>
+      <button type="button" id="themeBtn" class="theme" aria-label="Cambiar entre modo claro y oscuro">🌙</button>
+    </div>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <nav class="tabs" aria-label="Secciones">
+    <button type="button" data-tab="lista" class="active"><span data-icon="list"></span>Lista</button>
+    <button type="button" data-tab="facturas"><span data-icon="receipt"></span>Facturas</button>
+    <button type="button" data-tab="cuentas"><span data-icon="scale"></span>Cuentas</button>
+    <button type="button" data-tab="grupo"><span data-icon="users"></span>Grupo</button>
+  </nav>
+
+  <dialog id="billDialog">
+    <form id="billForm" method="dialog" novalidate>
+      <h2 id="billTitle">Nueva factura</h2>
+      <p class="hint">Los campos con * son obligatorios.</p>
+
+      <label for="billDesc">¿Qué se compró? *</label>
+      <input id="billDesc" type="text" maxlength="60" placeholder="Ej: Carnes en la carnicería" required>
+
+      <label for="billAmount">Valor total (COP) *</label>
+      <input id="billAmount" type="text" inputmode="numeric" maxlength="12" placeholder="Ej: 185.000" required>
+
+      <label for="billPayer">¿Quién pagó? *</label>
+      <select id="billPayer" required></select>
+
+      <fieldset>
+        <legend>¿Entre quiénes se divide? *</legend>
+        <div id="billParticipants" class="chips"></div>
+        <p class="hint">Quita a quien no participa (por ejemplo, quien no toma, en la factura del trago).</p>
+      </fieldset>
+
+      <label for="billPhoto">Foto de la factura</label>
+      <input id="billPhoto" type="file" accept="image/*">
+      <p id="billPhotoNote" class="hint"></p>
+
+      <p id="billError" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="billCancel" class="ghost">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="photoDialog" class="photo">
+    <img id="photoBig" alt="Foto de la factura">
+    <button type="button" id="photoClose" class="primary">Cerrar</button>
+  </dialog>
+
+  <dialog id="itemDialog">
+    <form id="itemForm" method="dialog" novalidate>
+      <h2>Editar producto</h2>
+      <label for="itemName">Producto *</label>
+      <input id="itemName" type="text" maxlength="80" required>
+      <label for="itemQty">Cantidad</label>
+      <input id="itemQty" type="text" maxlength="40" placeholder="Ej: 2 kg">
+      <p id="itemError" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="itemCancel" class="ghost">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDialog" class="confirm">
+    <p id="confirmMsg"></p>
+    <div class="actions">
+      <button type="button" id="confirmNo" class="ghost">Cancelar</button>
+      <button type="button" id="confirmYes" class="primary">Aceptar</button>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="split.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

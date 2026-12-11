@@ -1,0 +1,856 @@
+/*
+ * app.js — Mercado del Parche.
+ * Lista de compras + facturas con foto + cuentas claras (fórmulas en split.js).
+ * Sin servidor ni dependencias: los datos viven en este navegador (localStorage)
+ * y las fotos en IndexedDB. Todo el DOM se arma con textContent (sin innerHTML).
+ */
+(function () {
+  'use strict';
+
+  const STORAGE_KEY = 'mercado-parche-v1';
+  const ME_KEY = 'mercado-parche-yo';
+  const THEME_KEY = 'mercado-parche-tema';
+  const MAX_TEXT = 80;
+  const MAX_AMOUNT = 1e9;
+  const COLORS = 8;
+  const ID_RE = /^[a-z0-9]{1,16}$/;
+
+  const CATS = [
+    { id: 'prot', name: 'Proteínas', emoji: '🥩' },
+    { id: 'lact', name: 'Lácteos y huevos', emoji: '🥚' },
+    { id: 'pan', name: 'Arepas y panes', emoji: '🫓' },
+    { id: 'desp', name: 'Despensa', emoji: '🥫' },
+    { id: 'verd', name: 'Verduras y frutas', emoji: '🥑' },
+    { id: 'gas', name: 'Gaseosa', emoji: '🥤' },
+    { id: 'alc', name: 'Alcohol', emoji: '🍻' },
+    { id: 'otro', name: 'Otros', emoji: '🧺' },
+  ];
+
+  const SEED_ITEMS = {
+    prot: [['Punta de anca', '1.2 kg'], ['Costillas', '2 kg'], ['Chorizo', '2 paquetes (12 en total)'], ['Morcilla', '1 paquete (6)'],
+      ['Camarón pelado mediano', '1.5 kg'], ['Carne de hamburguesa', '1 paquete de 6 (900 g)'], ['Jamón', '1 paquete grande (800 g)']],
+    lact: [['Huevos', '4 docenas'], ['Leche', '6 litros'], ['Queso para asar', '1 paquete (500 g)'], ['Queso en lonchas para hamburguesa', '1 paquete']],
+    pan: [['Arepas normales para desayuno', '20'], ['Arepas rellenas de queso', '6'], ['Pan de hamburguesa', '1 paquete de 6'], ['Tortilla de maíz', '1 paquete de 30']],
+    desp: [['Milo', '1 tarro'], ['Pasta spaghetti', '1 paquete (500 g)'], ['Salsa boloñesa', '1 tarro'], ['Ajo en polvo', '1 frasco']],
+    verd: [['Aguacate hass', '6'], ['Limón', '2 lb'], ['Cebolla roja', '3 (2 tacos, 1 hamburguesas)'], ['Ajo', '1 cabeza'], ['Tomate', '1 lb'],
+      ['Lechuga', '1'], ['Cilantro', '1 manojo, opcional']],
+    gas: [['Coca-Cola normal 1.5 L', '3 botellas'], ['Coca-Cola Zero 1.5 L', '4 botellas']],
+    alc: [['Aguardiente Amarillo', '5 botellas'], ['Smirnoff tamarindo', '1 botella'], ['Electrolit', '15'], ['Cerveza Poker', '60 (10 pacas)']],
+  };
+
+  const SEED_PEOPLE = [['Sebas', 'avocado'], ['Chiquitita', 'heart'], ['Nico', 'glasses'], ['Pablito', 'flame'], ['Pascual', 'beer']];
+  // Para listas guardadas con la versión anterior, que usaba emojis.
+  const OLD_EMOJI = { '🥑': 'avocado', '💖': 'heart', '🕶️': 'glasses', '🔥': 'flame', '🍻': 'beer' };
+
+  const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+  const fmt = function (n) { return money.format(Math.round(n)); };
+  const uid = function () { return Math.random().toString(36).slice(2, 10); };
+  const $ = function (id) { return document.getElementById(id); };
+
+  let state;
+  let me;
+  let tab = 'lista';
+  let onlyPending = false;
+  let editingBill = null;
+  let editingItem = null;
+  const photoUrls = new Map(); // clave de foto -> object URL
+
+  /* ---------- estado ---------- */
+
+  /** Estado inicial con la lista del parche. @returns {object} estado nuevo */
+  function seedState() {
+    const people = SEED_PEOPLE.map(function (p, i) { return { id: 'p' + i, name: p[0], icon: p[1], c: i % COLORS }; });
+    const items = [];
+    Object.keys(SEED_ITEMS).forEach(function (cat) {
+      SEED_ITEMS[cat].forEach(function (it) {
+        items.push({ id: 'i' + items.length, cat: cat, name: it[0], qty: it[1], done: false, by: null, mod: null });
+      });
+    });
+    return { v: 1, people: people, items: items, bills: [], transfers: [] };
+  }
+
+  /** Recorta y limpia un texto de entrada. @param {*} s valor @param {number} [max] largo máximo @returns {string} */
+  function cleanText(s, max) {
+    return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max || MAX_TEXT);
+  }
+
+  /**
+   * Valida datos que vienen de fuera (enlace compartido, archivo o localStorage).
+   * Solo deja pasar los campos y tipos esperados; lanza Error si la forma es inválida.
+   * @param {*} raw objeto sin confiar
+   * @returns {object} estado limpio
+   */
+  function sanitizeState(raw) {
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.people) || !Array.isArray(raw.items)) throw new Error('forma inválida');
+    const okId = function (v) { return typeof v === 'string' && ID_RE.test(v); };
+    const people = raw.people.slice(0, 30).filter(function (p) { return p && okId(p.id); }).map(function (p) {
+      return { id: p.id, name: cleanText(p.name, 24) || 'Sin nombre', icon: PERSON_ICONS[p.icon] ? p.icon : (OLD_EMOJI[p.emoji] || 'smile'), c: (Number(p.c) | 0) % COLORS };
+    });
+    if (!people.length) throw new Error('sin personas');
+    const ids = new Set(people.map(function (p) { return p.id; }));
+    const person = function (v) { return ids.has(v) ? v : null; };
+    const cats = new Set(CATS.map(function (c) { return c.id; }));
+    const items = raw.items.slice(0, 500).filter(function (i) { return i && okId(i.id); }).map(function (i) {
+      return { id: i.id, cat: cats.has(i.cat) ? i.cat : 'otro', name: cleanText(i.name) || 'Sin nombre', qty: cleanText(i.qty),
+        done: i.done === true, by: person(i.by), mod: person(i.mod) };
+    });
+    const amount = function (v) { const n = Math.round(Number(v)); return n > 0 && n <= MAX_AMOUNT ? n : 0; };
+    const bills = (Array.isArray(raw.bills) ? raw.bills : []).slice(0, 500).map(function (b) {
+      if (!b || !okId(b.id) || !person(b.payer) || !amount(b.amount) || !Array.isArray(b.participants)) return null;
+      const parts = Array.from(new Set(b.participants.filter(person)));
+      if (!parts.length) return null;
+      return { id: b.id, desc: cleanText(b.desc, 60) || 'Factura', amount: amount(b.amount), payer: b.payer, participants: parts,
+        date: Number(b.date) || 0, hasPhoto: b.hasPhoto === true };
+    }).filter(Boolean);
+    const transfers = (Array.isArray(raw.transfers) ? raw.transfers : []).slice(0, 500).filter(function (t) {
+      return t && okId(t.id) && person(t.from) && person(t.to) && t.from !== t.to && amount(t.amount);
+    }).map(function (t) { return { id: t.id, from: t.from, to: t.to, amount: amount(t.amount) }; });
+    return { v: 1, people: people, items: items, bills: bills, transfers: transfers };
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      state = raw ? sanitizeState(JSON.parse(raw)) : seedState();
+    } catch (e) {
+      state = seedState();
+    }
+    me = localStorage.getItem(ME_KEY);
+    if (!byId(me)) me = state.people[0].id;
+  }
+
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { toast('No se pudo guardar en este navegador'); }
+  }
+
+  function commit() { save(); render(); }
+  function byId(id) { return state.people.find(function (p) { return p.id === id; }); }
+
+  /* ---------- fotos (IndexedDB) ---------- */
+
+  function openDb() {
+    return new Promise(function (resolve, reject) {
+      const req = indexedDB.open('mercado-parche-fotos', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('fotos'); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  /** Ejecuta una operación en el almacén de fotos. @param {string} mode @param {function(IDBObjectStore):IDBRequest} fn @returns {Promise<*>} */
+  async function photoOp(mode, fn) {
+    const db = await openDb();
+    return new Promise(function (resolve, reject) {
+      const req = fn(db.transaction('fotos', mode).objectStore('fotos'));
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function setPhotoUrl(key, blob) {
+    if (photoUrls.has(key)) URL.revokeObjectURL(photoUrls.get(key));
+    if (blob) photoUrls.set(key, URL.createObjectURL(blob)); else photoUrls.delete(key);
+  }
+
+  async function savePhoto(key, blob) { await photoOp('readwrite', function (s) { return s.put(blob, key); }); setPhotoUrl(key, blob); }
+  async function deletePhoto(key) { try { await photoOp('readwrite', function (s) { return s.delete(key); }); } catch (e) { /* sin foto */ } setPhotoUrl(key, null); }
+
+  async function loadPhotos() {
+    const keys = state.people.map(function (p) { return 'p:' + p.id; })
+      .concat(state.bills.filter(function (b) { return b.hasPhoto; }).map(function (b) { return 'b:' + b.id; }));
+    for (const key of keys) {
+      try {
+        const blob = await photoOp('readonly', function (s) { return s.get(key); });
+        if (blob instanceof Blob) setPhotoUrl(key, blob);
+      } catch (e) { /* IndexedDB no disponible: la app sigue sin fotos */ }
+    }
+  }
+
+  /** Reduce una imagen a JPEG. @param {File} file imagen elegida @param {number} maxSide lado máximo en px @returns {Promise<Blob>} */
+  async function shrinkImage(file, maxSide) {
+    if (!file || !/^image\//.test(file.type)) throw new Error('El archivo no es una imagen');
+    if (file.size > 30 * 1024 * 1024) throw new Error('La imagen pesa más de 30 MB');
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (b) { if (b) resolve(b); else reject(new Error('No se pudo procesar la imagen')); }, 'image/jpeg', 0.8);
+    });
+  }
+
+  /* ---------- utilidades de DOM ---------- */
+
+  /** Crea un elemento. @param {string} tag @param {object} [attrs] @param {...(Node|string|Array)} kids @returns {HTMLElement} */
+  function h(tag, attrs) {
+    const el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      const v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k in el) el[k] = v;
+      else el.setAttribute(k, v);
+    });
+    Array.prototype.slice.call(arguments, 2).flat().forEach(function (kid) {
+      if (kid == null || kid === false) return;
+      el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    });
+    return el;
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  // Íconos de las personas: ilustraciones con volumen (degradados, brillos y sombras) en una grilla de 32x32.
+  // Cada parte es [etiqueta, atributos, hijos opcionales].
+
+  /** Degradado SVG. @param {string} type linearGradient|radialGradient @param {string} id @param {object} attrs @param {Array} stops [offset, color] @returns {Array} parte */
+  function grad(type, id, attrs, stops) {
+    return [type, Object.assign({ id: id }, attrs), stops.map(function (st) { return ['stop', { offset: st[0], 'stop-color': st[1] }]; })];
+  }
+  const GROUND = ['ellipse', { cx: 16, cy: 29.7, rx: 8.5, ry: 1.5, fill: '#000', opacity: 0.2 }];
+  const SPARK = 'l1 2.8 2.8 1-2.8 1-1 2.8-1-2.8-2.8-1 2.8-1Z';
+
+  const PERSON_ICONS = {
+    avocado: [
+      ['defs', {}, [
+        grad('radialGradient', 'avSkin', { cx: 0.32, cy: 0.25, r: 0.9 }, [[0, '#6dbb35'], [0.55, '#2f6b16'], [1, '#163d08']]),
+        grad('radialGradient', 'avFlesh', { cx: 0.5, cy: 0.62, r: 0.62 }, [[0, '#fbfbc4'], [0.6, '#d6e97f'], [1, '#93c23f']]),
+        grad('radialGradient', 'avPit', { cx: 0.35, cy: 0.3, r: 0.8 }, [[0, '#d79a5a'], [0.5, '#8a4b1f'], [1, '#43200a']])]],
+      GROUND,
+      ['path', { fill: 'url(#avSkin)', d: 'M16 2c-3.6 0-6 3-6 6.6 0 2.6-1.4 4.4-2.8 6.6A10 10 0 1 0 24.8 15.2C23.4 13 22 11.2 22 8.6 22 5 19.6 2 16 2Z' }],
+      ['path', { fill: 'url(#avFlesh)', d: 'M16 4.6c-2.2 0-3.6 1.9-3.6 4.2 0 3-1.5 5-2.9 7.3A7.6 7.6 0 1 0 22.5 16.1C21.1 13.8 19.6 11.8 19.6 8.8c0-2.3-1.4-4.2-3.6-4.2Z' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1.1, 'stroke-linecap': 'round', opacity: 0.55, d: 'M13.6 7.4c-.3 3.2-1.5 5.200-2.800 7.400' }],
+      ['ellipse', { cx: 16.7, cy: 21.4, rx: 4.3, ry: 4.1, fill: '#6d9a2a', opacity: 0.6 }],
+      ['circle', { fill: 'url(#avPit)', cx: 16, cy: 20.3, r: 4 }],
+      ['ellipse', { cx: 14.5, cy: 18.6, rx: 1.5, ry: 1, fill: '#fff', opacity: 0.55, transform: 'rotate(-30 14.5 18.6)' }]],
+    heart: [
+      ['defs', {}, [
+        grad('radialGradient', 'htBody', { cx: 0.3, cy: 0.22, r: 0.95 }, [[0, '#ffb3cf'], [0.4, '#ff3d84'], [1, '#a80f4d']]),
+        grad('linearGradient', 'htSpark', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#fff7c2'], [1, '#ffb700']])]],
+      GROUND,
+      ['path', { fill: 'url(#htBody)', d: 'M3 11.5a6.5 6.5 0 0 1 13 0a6.5 6.5 0 0 1 13 0C29 19 19 25.5 16 28 13 25.5 3 19 3 11.5Z' }],
+      ['path', { fill: '#7a0a39', opacity: 0.28, d: 'M29 11.5C29 19 19 25.5 16 28c5.5-6 9.5-10.500 9.500-16.500 0-2-.7-3.900-1.900-5.200A6.500 6.500 0 0 1 29 11.500Z' }],
+      ['ellipse', { cx: 8.4, cy: 9.2, rx: 3, ry: 1.7, fill: '#fff', opacity: 0.7, transform: 'rotate(-35 8.4 9.2)' }],
+      ['circle', { cx: 5.6, cy: 13.2, r: 0.8, fill: '#fff', opacity: 0.6 }],
+      ['ellipse', { cx: 21.5, cy: 8.2, rx: 1.8, ry: 1, fill: '#fff', opacity: 0.4, transform: 'rotate(-35 21.5 8.2)' }],
+      ['path', { fill: 'url(#htSpark)', d: 'M26.500 1' + SPARK }],
+      ['path', { fill: 'url(#htSpark)', transform: 'translate(4.5 22) scale(.7)', d: 'M0 0' + SPARK }]],
+    glasses: [
+      ['defs', {}, [
+        grad('linearGradient', 'glFrame', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#5b6274'], [0.5, '#232733'], [1, '#0c0e13']]),
+        grad('linearGradient', 'glLens', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#9fd3ff'], [0.45, '#3b5bdb'], [1, '#141d5c']])]],
+      ['ellipse', { cx: 16, cy: 25.5, rx: 11, ry: 1.4, fill: '#000', opacity: 0.2 }],
+      ['rect', { fill: 'url(#glFrame)', x: 1.5, y: 10, width: 29, height: 3.4, rx: 1.7 }],
+      ['rect', { fill: 'url(#glFrame)', x: 2.2, y: 10.8, width: 12.6, height: 11.2, rx: 5 }],
+      ['rect', { fill: 'url(#glFrame)', x: 17.2, y: 10.8, width: 12.6, height: 11.2, rx: 5 }],
+      ['rect', { fill: 'url(#glLens)', x: 4, y: 13.2, width: 9, height: 7.2, rx: 3.5 }],
+      ['rect', { fill: 'url(#glLens)', x: 19, y: 13.2, width: 9, height: 7.2, rx: 3.5 }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1.7, 'stroke-linecap': 'round', opacity: 0.8, d: 'M6 18.200l2.800-3.200M21 18.200l2.800-3.200' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 0.9, 'stroke-linecap': 'round', opacity: 0.55, d: 'M9 18.600l1.800-2M24 18.600l1.800-2' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 0.8, 'stroke-linecap': 'round', opacity: 0.35, d: 'M3.500 11h25' }]],
+    flame: [
+      ['defs', {}, [
+        grad('radialGradient', 'flOut', { cx: 0.5, cy: 0.85, r: 0.9 }, [[0, '#ffb300'], [0.45, '#ff5a1f'], [1, '#b71c0c']]),
+        grad('radialGradient', 'flMid', { cx: 0.5, cy: 0.8, r: 0.8 }, [[0, '#fff3a0'], [0.6, '#ffb300'], [1, '#ff7a00']]),
+        grad('radialGradient', 'flIn', { cx: 0.5, cy: 0.75, r: 0.7 }, [[0, '#ffffff'], [1, '#ffe066']])]],
+      ['ellipse', { cx: 16, cy: 28.6, rx: 8, ry: 1.7, fill: '#ff7a00', opacity: 0.35 }],
+      ['path', { fill: 'url(#flOut)', d: 'M16 2c1 5.5 8 8.5 8 17a8 8 0 0 1-16 0c0-3.2 1.6-5.6 2.8-7.2.6 1.8 1.5 2.7 2.7 3C12.8 10.5 13.4 5.6 16 2Z' }],
+      ['path', { fill: 'none', stroke: '#ffd8a8', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: 0.6, d: 'M10.300 14.200c-.9 1.400-1.500 3-1.500 4.900' }],
+      ['path', { fill: 'url(#flMid)', d: 'M16 11c.6 3 4.5 5 4.5 9.500a4.500 4.500 0 0 1-9 0c0-2 1-3.400 1.800-4.300.4 1 1 1.600 1.700 1.800C14.600 15.600 14.800 13 16 11Z' }],
+      ['path', { fill: 'url(#flIn)', d: 'M16 17.500c.4 1.500 2.200 2.400 2.200 4.400a2.200 2.200 0 0 1-4.400 0c0-1.800 1.600-2.700 2.200-4.400Z' }]],
+    beer: [
+      ['defs', {}, [
+        grad('linearGradient', 'brBody', { x1: 0, y1: 0, x2: 1, y2: 0 }, [[0, '#ffe07a'], [0.35, '#ffb300'], [1, '#c26a00']]),
+        grad('linearGradient', 'brHandle', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#f4f6fa'], [1, '#8d96a6']]),
+        grad('radialGradient', 'brFoam', { cx: 0.35, cy: 0.3, r: 0.9 }, [[0, '#ffffff'], [0.7, '#fff3d6'], [1, '#e6cf9e']])]],
+      ['ellipse', { cx: 15.5, cy: 29.6, rx: 9.5, ry: 1.5, fill: '#000', opacity: 0.2 }],
+      ['path', { fill: 'none', stroke: 'url(#brHandle)', 'stroke-width': 3, d: 'M21.500 13.500h3a3 3 0 0 1 3 3v4.500a3 3 0 0 1-3 3h-3' }],
+      ['rect', { fill: 'url(#brBody)', x: 6.5, y: 9.5, width: 16, height: 19.5, rx: 2.8 }],
+      ['rect', { fill: '#a85a00', opacity: 0.45, x: 11, y: 15, width: 2.2, height: 10.5, rx: 1.1 }],
+      ['rect', { fill: '#a85a00', opacity: 0.45, x: 16.2, y: 15, width: 2.2, height: 10.5, rx: 1.1 }],
+      ['rect', { fill: '#fff', opacity: 0.5, x: 8, y: 14, width: 1.5, height: 12.5, rx: 0.75 }],
+      ['circle', { fill: '#fff', opacity: 0.7, cx: 14.6, cy: 22, r: 0.7 }],
+      ['circle', { fill: '#fff', opacity: 0.6, cx: 19.6, cy: 18.5, r: 0.55 }],
+      ['circle', { fill: '#fff', opacity: 0.6, cx: 14.9, cy: 17, r: 0.45 }],
+      ['rect', { fill: '#000', opacity: 0.15, x: 6.5, y: 11.6, width: 16, height: 1.6 }],
+      ['circle', { fill: 'url(#brFoam)', cx: 9.3, cy: 8, r: 3.5 }],
+      ['circle', { fill: 'url(#brFoam)', cx: 19.8, cy: 8, r: 3.5 }],
+      ['circle', { fill: 'url(#brFoam)', cx: 14.5, cy: 6.2, r: 4.4 }],
+      ['rect', { fill: 'url(#brFoam)', x: 5.8, y: 7.6, width: 17.4, height: 4.6, rx: 2.3 }],
+      ['rect', { fill: '#fff6e0', x: 8.4, y: 10.5, width: 2.8, height: 6, rx: 1.4 }],
+      ['ellipse', { cx: 12.8, cy: 4.4, rx: 1.8, ry: 1, fill: '#fff', opacity: 0.9, transform: 'rotate(-25 12.8 4.4)' }]],
+    star: [
+      ['defs', {}, [grad('radialGradient', 'stBody', { cx: 0.35, cy: 0.3, r: 0.9 }, [[0, '#fff6b0'], [0.5, '#ffc107'], [1, '#d97c00']])]],
+      GROUND,
+      ['path', { fill: 'url(#stBody)', d: 'M16 3l3.900 8 8.800 1.200-6.400 6.200 1.500 8.800L16 23l-7.800 4.200 1.500-8.800-6.400-6.200 8.800-1.200Z' }],
+      ['path', { fill: '#b35f00', opacity: 0.25, d: 'M16 3l3.900 8 8.800 1.200-6.400 6.200 1.500 8.800L16 23Z' }],
+      ['ellipse', { cx: 12.2, cy: 11.6, rx: 2.4, ry: 1.2, fill: '#fff', opacity: 0.7, transform: 'rotate(-40 12.2 11.6)' }]],
+    smile: [
+      ['defs', {}, [grad('radialGradient', 'smBody', { cx: 0.35, cy: 0.28, r: 0.9 }, [[0, '#fff6a8'], [0.5, '#ffcf33'], [1, '#d98a00']])]],
+      GROUND,
+      ['circle', { fill: 'url(#smBody)', cx: 16, cy: 15.5, r: 13 }],
+      ['circle', { fill: '#ff7fa0', opacity: 0.75, cx: 8.4, cy: 18.4, r: 2.3 }],
+      ['circle', { fill: '#ff7fa0', opacity: 0.75, cx: 23.6, cy: 18.4, r: 2.3 }],
+      ['ellipse', { fill: '#4a2f00', cx: 11.5, cy: 12.8, rx: 1.6, ry: 2 }],
+      ['ellipse', { fill: '#4a2f00', cx: 20.5, cy: 12.8, rx: 1.6, ry: 2 }],
+      ['circle', { fill: '#fff', cx: 12, cy: 12, r: 0.6 }],
+      ['circle', { fill: '#fff', cx: 21, cy: 12, r: 0.6 }],
+      ['path', { fill: '#4a2f00', d: 'M10 18.500c1.500 3 3.500 4.300 6 4.300s4.500-1.300 6-4.300Z' }],
+      ['ellipse', { cx: 10.5, cy: 7.6, rx: 3.4, ry: 1.7, fill: '#fff', opacity: 0.6, transform: 'rotate(-30 10.5 7.6)' }]],
+    leaf: [
+      ['defs', {}, [grad('linearGradient', 'lfBody', { x1: 1, y1: 0, x2: 0, y2: 1 }, [[0, '#b6ee7a'], [0.5, '#4caf3a'], [1, '#1f6b1f']])]],
+      GROUND,
+      ['path', { fill: 'url(#lfBody)', d: 'M27 4C14 4 6 10 6 19c0 3.500 1.200 6.200 3 8 2 1 4 1 6 1 9 0 12-9 12-24Z' }],
+      ['path', { fill: '#145214', opacity: 0.25, d: 'M27 4c0 15-3 24-12 24-2 0-4 0-6-1C13 19 18 12 27 4Z' }],
+      ['path', { fill: 'none', stroke: '#1d5c1d', 'stroke-width': 1.6, 'stroke-linecap': 'round', d: 'M5 29c2-8 7.500-14.500 17-19.500M12 21.500h6M15 16.500h5.500' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1.1, 'stroke-linecap': 'round', opacity: 0.5, d: 'M10 12.500c2.500-3 6-5 10.500-6' }]],
+  };
+
+  // Íconos de la barra inferior: trazo simple que toma el color del texto (sirve en claro y oscuro).
+  const DOCK_ICONS = {
+    list: [['path', { d: 'M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M11 6h10M11 12h10M11 18h10' }]],
+    receipt: [['path', { d: 'M5 3v18l2.300-1.500L9.700 21 12 19.500 14.300 21l2.400-1.500L19 21V3ZM9 8h6M9 12h6' }]],
+    scale: [['path', { d: 'M12 4v16M8 20h8M4 7h16M6 7l-3 7a3 3 0 0 0 6 0ZM18 7l-3 7a3 3 0 0 0 6 0Z' }]],
+    users: [['path', { d: 'M16 20v-1.500a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M21 20v-1.500a4 4 0 0 0-3-3.870M15.500 4.630a4 4 0 0 1 0 7.750' }], ['circle', { cx: 9.5, cy: 8.5, r: 4 }]],
+  };
+
+  /** Arma un SVG. @param {Array} parts lista de [etiqueta, atributos] @param {number} size lado del viewBox @returns {SVGElement} */
+  function svgFrom(parts, size) {
+    const build = function (part) {
+      const node = document.createElementNS(SVG_NS, part[0]);
+      Object.keys(part[1]).forEach(function (k) { node.setAttribute(k, part[1][k]); });
+      (part[2] || []).forEach(function (kid) { node.append(build(kid)); });
+      return node;
+    };
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
+    svg.setAttribute('aria-hidden', 'true');
+    parts.forEach(function (part) { svg.append(build(part)); });
+    return svg;
+  }
+
+  /** Dibuja el ícono de una persona. @param {string} name clave de PERSON_ICONS @returns {SVGElement} */
+  function personIcon(name) { return svgFrom(PERSON_ICONS[name] || PERSON_ICONS.smile, 32); }
+
+  function avatar(person, extra) {
+    const cls = 'avatar c' + (person ? person.c : 0) + (extra ? ' ' + extra : '');
+    if (!person) return h('span', { class: cls }, '?');
+    const url = photoUrls.get('p:' + person.id);
+    if (url) return h('img', { class: cls, src: url, alt: person.name, title: person.name });
+    return h('span', { class: cls, title: person.name, role: 'img', 'aria-label': person.name }, personIcon(person.icon));
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+
+  /* ---------- vista: lista ---------- */
+
+  function whoRow() {
+    return h('section', { class: 'card who' },
+      h('h2', null, '¿Quién eres?'),
+      h('p', { class: 'hint' }, 'Lo que marques, agregues o cambies queda con tu cara.'),
+      h('div', { class: 'chips' }, state.people.map(function (p) {
+        return h('button', { type: 'button', class: 'chip' + (p.id === me ? ' on' : ''), 'aria-pressed': String(p.id === me),
+          onclick: function () { me = p.id; localStorage.setItem(ME_KEY, me); render(); } }, avatar(p, 'sm'), p.name);
+      })));
+  }
+
+  function itemRow(item) {
+    const buyer = byId(item.by);
+    const editor = byId(item.mod);
+    const check = h('input', { type: 'checkbox', checked: item.done, id: 'chk-' + item.id,
+      onchange: function () { item.done = check.checked; item.by = item.done ? me : null; commit(); } });
+    return h('li', { class: 'item' + (item.done ? ' done' : '') },
+      check,
+      h('label', { for: 'chk-' + item.id },
+        h('span', { class: 'iname' }, item.name,
+          editor && h('span', { class: 'dot c' + editor.c, title: 'Agregado o cambiado por ' + editor.name })),
+        h('span', { class: 'iqty' }, item.qty,
+          editor && h('span', { class: 'modby' }, (item.qty ? ' · ' : '') + '✏️ ' + editor.name))),
+      item.done && buyer && avatar(buyer, 'sm'),
+      h('button', { type: 'button', class: 'icon', title: 'Editar', 'aria-label': 'Editar ' + item.name, onclick: function () { editItem(item); } }, '✏️'),
+      h('button', { type: 'button', class: 'icon', title: 'Quitar', 'aria-label': 'Quitar ' + item.name, onclick: async function () {
+        if (!await ask('¿Quitar "' + item.name + '" de la lista?')) return;
+        state.items = state.items.filter(function (i) { return i !== item; });
+        commit();
+      } }, '✕'));
+  }
+
+  function editItem(item) {
+    editingItem = item;
+    $('itemName').value = item.name;
+    $('itemQty').value = item.qty;
+    $('itemError').textContent = '';
+    $('itemDialog').showModal();
+  }
+
+  function submitItem(ev) {
+    ev.preventDefault();
+    const item = editingItem;
+    const newName = cleanText($('itemName').value);
+    const newQty = cleanText($('itemQty').value, 40);
+    if (!newName) { $('itemError').textContent = 'Escribe el nombre del producto.'; return; }
+    $('itemDialog').close();
+    if (!item || (newName === item.name && newQty === item.qty)) return;
+    item.name = newName;
+    item.qty = newQty;
+    item.mod = me;
+    commit();
+  }
+
+  /**
+   * Confirmación dentro de la app (reemplaza al confirm del navegador).
+   * @param {string} message pregunta
+   * @returns {Promise<boolean>} true si la persona acepta
+   */
+  function ask(message) {
+    return new Promise(function (resolve) {
+      const dlg = $('confirmDialog');
+      $('confirmMsg').textContent = message;
+      dlg.returnValue = '';
+      dlg.onclose = function () { resolve(dlg.returnValue === 'yes'); };
+      dlg.showModal();
+    });
+  }
+
+  function addItemForm(cat) {
+    const name = h('input', { type: 'text', maxLength: MAX_TEXT, placeholder: 'Agregar a ' + cat.name + '…', 'aria-label': 'Producto nuevo en ' + cat.name });
+    const qty = h('input', { type: 'text', maxLength: 40, placeholder: 'Cant.', class: 'qty', 'aria-label': 'Cantidad' });
+    return h('form', { class: 'add', onsubmit: function (ev) {
+      ev.preventDefault();
+      const n = cleanText(name.value);
+      if (!n) { name.focus(); return; }
+      state.items.push({ id: uid(), cat: cat.id, name: n, qty: cleanText(qty.value, 40), done: false, by: null, mod: me });
+      commit();
+    } }, name, qty, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar' }, '+'));
+  }
+
+  function renderLista() {
+    const total = state.items.length;
+    const done = state.items.filter(function (i) { return i.done; }).length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    const ring = h('div', { class: 'ring', role: 'img', 'aria-label': pct + '% comprado' }, h('span', null, pct + '%'));
+    ring.style.setProperty('--p', String(pct));
+    const out = [whoRow(),
+      h('section', { class: 'card progress' },
+        h('div', { class: 'ringrow' },
+          ring,
+          h('div', null,
+            h('strong', { class: 'ringtitle' }, done === total && total ? '¡Mercado completo! 🎉' : done + ' de ' + total + ' listos'),
+            h('label', { class: 'switch' },
+              h('input', { type: 'checkbox', checked: onlyPending, onchange: function (ev) { onlyPending = ev.target.checked; render(); } }),
+              'Mostrar solo lo que falta'))),
+        h('p', { class: 'hint legend' }, h('span', { class: 'dot c0' }), ' = alguien lo agregó o lo cambió (el color y el nombre dicen quién).'))];
+
+    CATS.forEach(function (cat) {
+      const all = state.items.filter(function (i) { return i.cat === cat.id; });
+      const shown = onlyPending ? all.filter(function (i) { return !i.done; }) : all;
+      const catDone = all.filter(function (i) { return i.done; }).length;
+      if (onlyPending && !shown.length && all.length) return;
+      out.push(h('section', { class: 'card cat' },
+        h('h2', null, h('span', { 'aria-hidden': 'true' }, cat.emoji + ' '), cat.name,
+          h('span', { class: 'count' + (all.length && catDone === all.length ? ' full' : '') }, catDone + '/' + all.length)),
+        h('ul', null, shown.map(itemRow)),
+        addItemForm(cat)));
+    });
+    return out;
+  }
+
+  /* ---------- vista: facturas ---------- */
+
+  function billCard(bill) {
+    const payer = byId(bill.payer);
+    const share = Split.billShare(bill);
+    const url = photoUrls.get('b:' + bill.id);
+    let thumb;
+    if (url) {
+      thumb = h('button', { type: 'button', class: 'thumb', 'aria-label': 'Ver foto de la factura', onclick: function () {
+        $('photoBig').src = url; $('photoDialog').showModal();
+      } }, h('img', { src: url, alt: '' }));
+    } else {
+      thumb = h('div', { class: 'thumb empty', title: bill.hasPhoto ? 'La foto está en el teléfono de quien la subió' : 'Sin foto' }, bill.hasPhoto ? '📷' : '🧾');
+    }
+    return h('article', { class: 'card bill' },
+      thumb,
+      h('div', { class: 'body' },
+        h('div', { class: 'row' }, h('strong', null, bill.desc), h('strong', { class: 'amount' }, fmt(bill.amount))),
+        h('div', { class: 'paid' }, avatar(payer, 'sm'), 'Pagó ' + (payer ? payer.name : '?')),
+        h('div', { class: 'formula' }, fmt(bill.amount) + ' ÷ ' + bill.participants.length + ' = ' + fmt(share) + ' c/u'),
+        h('div', { class: 'row' },
+          h('div', { class: 'stack' }, bill.participants.map(function (id) { return avatar(byId(id), 'xs'); })),
+          h('div', null,
+            h('button', { type: 'button', class: 'link', onclick: function () { openBillDialog(bill); } }, 'Editar'),
+            h('button', { type: 'button', class: 'link danger', onclick: async function () {
+              if (!await ask('¿Borrar la factura "' + bill.desc + '"? No se puede deshacer.')) return;
+              state.bills = state.bills.filter(function (b) { return b !== bill; });
+              deletePhoto('b:' + bill.id);
+              commit();
+            } }, 'Borrar')))));
+  }
+
+  function renderFacturas() {
+    const total = state.bills.reduce(function (s, b) { return s + b.amount; }, 0);
+    const bills = state.bills.slice().sort(function (a, b) { return b.date - a.date; });
+    return [
+      h('section', { class: 'card hero' },
+        h('span', { class: 'hint' }, 'Total en facturas'),
+        h('strong', { class: 'big' }, fmt(total)),
+        h('button', { type: 'button', class: 'primary wide', onclick: function () { openBillDialog(null); } }, '＋ Nueva factura')),
+      bills.length ? bills.map(billCard)
+        : h('p', { class: 'empty-note' }, 'Todavía no hay facturas. Cuando alguien pague algo, que le tome foto al recibo y la suba aquí.'),
+    ];
+  }
+
+  function openBillDialog(bill) {
+    editingBill = bill;
+    $('billTitle').textContent = bill ? 'Editar factura' : 'Nueva factura';
+    $('billDesc').value = bill ? bill.desc : '';
+    $('billAmount').value = bill ? bill.amount.toLocaleString('es-CO') : '';
+    $('billPhoto').value = '';
+    $('billError').textContent = '';
+    $('billPhotoNote').textContent = bill && bill.hasPhoto ? 'Ya tiene foto. Elige otra solo si quieres cambiarla.' : 'Se guarda reducida en este teléfono.';
+    const payer = $('billPayer');
+    payer.replaceChildren.apply(payer, state.people.map(function (p) {
+      return h('option', { value: p.id, selected: p.id === (bill ? bill.payer : me) }, p.name);
+    }));
+    const parts = $('billParticipants');
+    parts.replaceChildren.apply(parts, state.people.map(function (p) {
+      const on = bill ? bill.participants.indexOf(p.id) >= 0 : true;
+      return h('label', { class: 'chip check' }, h('input', { type: 'checkbox', value: p.id, checked: on }), avatar(p, 'sm'), p.name);
+    }));
+    $('billDialog').showModal();
+  }
+
+  async function submitBill(ev) {
+    ev.preventDefault();
+    const err = $('billError');
+    const desc = cleanText($('billDesc').value, 60);
+    const amount = Number($('billAmount').value.replace(/\D/g, ''));
+    const payer = $('billPayer').value;
+    const participants = Array.from($('billParticipants').querySelectorAll('input:checked')).map(function (i) { return i.value; });
+    if (!desc) { err.textContent = 'Escribe qué se compró.'; return; }
+    if (!(amount > 0 && amount <= MAX_AMOUNT)) { err.textContent = 'Escribe el valor total en pesos, solo números.'; return; }
+    if (!byId(payer)) { err.textContent = 'Elige quién pagó.'; return; }
+    if (!participants.length) { err.textContent = 'Elige al menos una persona para dividir.'; return; }
+    const bill = editingBill || { id: uid(), date: Date.now(), hasPhoto: false };
+    const file = $('billPhoto').files[0];
+    if (file) {
+      try {
+        await savePhoto('b:' + bill.id, await shrinkImage(file, 1400));
+        bill.hasPhoto = true;
+      } catch (e) {
+        err.textContent = 'No se pudo guardar la foto: ' + e.message;
+        return;
+      }
+    }
+    bill.desc = desc; bill.amount = amount; bill.payer = payer; bill.participants = participants;
+    if (!editingBill) state.bills.push(bill);
+    $('billDialog').close();
+    commit();
+    toast('Factura guardada');
+  }
+
+  /* ---------- vista: cuentas ---------- */
+
+  function summaryText(balances, transfers) {
+    const total = state.bills.reduce(function (s, b) { return s + b.amount; }, 0);
+    const lines = ['🔥 Mercado del Parche — cuentas', 'Total: ' + fmt(total), ''];
+    state.people.forEach(function (p) {
+      const b = balances[p.id];
+      lines.push(p.name + ': pagó ' + fmt(b.paid) + ', le toca ' + fmt(b.owed));
+    });
+    lines.push('', transfers.length ? 'Para quedar a paz y salvo:' : 'Todos a paz y salvo ✅');
+    transfers.forEach(function (t) { lines.push('• ' + byId(t.from).name + ' → ' + byId(t.to).name + ': ' + fmt(t.amount)); });
+    return lines.join('\n');
+  }
+
+  async function shareText(text) {
+    try {
+      if (navigator.share) { await navigator.share({ text: text }); return; }
+      await navigator.clipboard.writeText(text);
+      toast('Copiado. Pégalo en el grupo de WhatsApp.');
+    } catch (e) {
+      if (e && e.name !== 'AbortError') toast('No se pudo compartir');
+    }
+  }
+
+  function formulasCard(balances) {
+    return h('details', { class: 'card formulas' },
+      h('summary', null, '🧮 Las fórmulas (todo a la vista)'),
+      h('ol', null,
+        h('li', null, h('code', null, 'parte de una factura = valor ÷ nº de personas que participan')),
+        h('li', null, h('code', null, 'pagó = suma de las facturas que pagó la persona')),
+        h('li', null, h('code', null, 'le toca = suma de sus partes en las facturas donde participa')),
+        h('li', null, h('code', null, 'balance = pagó − le toca + envió − recibió'), ' (envió/recibió son los pagos ya marcados como hechos). Positivo: le deben. Negativo: debe.'),
+        h('li', null, 'Liquidación: cada balance se redondea al peso; quien más debe le paga a quien más le deben ',
+          h('code', null, 'mín(deuda, saldo a favor)'), ' y se repite hasta que todos queden en cero. Nunca son más de (personas − 1) transferencias.')),
+      state.people.map(function (p) {
+        const b = balances[p.id];
+        const rows = state.bills.filter(function (bill) { return bill.participants.indexOf(p.id) >= 0; }).map(function (bill) {
+          return h('li', null, bill.desc + ': ' + fmt(bill.amount) + ' ÷ ' + bill.participants.length + ' = ' + fmt(Split.billShare(bill)));
+        });
+        return h('details', { class: 'person-math' },
+          h('summary', null, avatar(p, 'xs'), ' ' + p.name + ': ' + fmt(b.balance)),
+          h('p', null, 'Pagó: ' + fmt(b.paid)),
+          h('p', null, 'Le toca: ' + fmt(b.owed)),
+          rows.length ? h('ul', null, rows) : null,
+          h('p', null, 'Envió: ' + fmt(b.sent) + ' · Recibió: ' + fmt(b.received)),
+          h('p', null, h('code', null, fmt(b.paid) + ' − ' + fmt(b.owed) + ' + ' + fmt(b.sent) + ' − ' + fmt(b.received) + ' = ' + fmt(b.balance))));
+      }),
+      h('p', { class: 'hint' }, 'El código de estas fórmulas está en split.js y sus pruebas en tests/split.test.js.'));
+  }
+
+  function renderCuentas() {
+    const ids = state.people.map(function (p) { return p.id; });
+    const balances = Split.computeBalances(ids, state.bills, state.transfers);
+    const transfers = Split.settle(balances);
+    const total = state.bills.reduce(function (s, b) { return s + b.amount; }, 0);
+    const maxAbs = Math.max.apply(null, ids.map(function (id) { return Math.abs(balances[id].balance); }).concat([1]));
+
+    const rows = state.people.map(function (p) {
+      const b = balances[p.id];
+      const rounded = Math.round(b.balance);
+      const bar = h('span', { class: 'bar ' + (rounded >= 0 ? 'pos' : 'neg') });
+      bar.style.width = Math.round((Math.abs(b.balance) / maxAbs) * 100) + '%';
+      return h('li', { class: 'bal' },
+        avatar(p),
+        h('div', { class: 'body' },
+          h('div', { class: 'row' }, h('strong', null, p.name),
+            h('strong', { class: rounded > 0 ? 'pos' : rounded < 0 ? 'neg' : '' }, (rounded > 0 ? '+' : '') + fmt(rounded))),
+          h('div', { class: 'track' }, bar),
+          h('span', { class: 'hint' }, 'pagó ' + fmt(b.paid) + ' · le toca ' + fmt(b.owed) +
+            (rounded > 0 ? ' · le deben' : rounded < 0 ? ' · debe' : ' · a paz y salvo'))));
+    });
+
+    return [
+      h('section', { class: 'card hero' },
+        h('span', { class: 'hint' }, 'Gastado entre todos'),
+        h('strong', { class: 'big' }, fmt(total)),
+        h('span', { class: 'hint' }, state.bills.length + ' factura(s) · ' + state.people.length + ' personas')),
+      h('section', { class: 'card' }, h('h2', null, 'Balances'), h('ul', { class: 'plain' }, rows)),
+      h('section', { class: 'card' },
+        h('h2', null, 'Para quedar a paz y salvo'),
+        transfers.length ? h('ul', { class: 'plain' }, transfers.map(function (t) {
+          const from = byId(t.from);
+          const to = byId(t.to);
+          return h('li', { class: 'transfer' },
+            avatar(from, 'sm'), h('span', { class: 'arrow' }, from.name + ' → ' + to.name), avatar(to, 'sm'),
+            h('strong', null, fmt(t.amount)),
+            h('button', { type: 'button', class: 'ghost small', onclick: function () {
+              state.transfers.push({ id: uid(), from: t.from, to: t.to, amount: t.amount });
+              commit();
+              toast('Pago registrado');
+            } }, '✓ Ya pagó'));
+        })) : h('p', { class: 'empty-note' }, state.bills.length ? 'Nadie le debe a nadie ✅' : 'Agrega facturas para ver quién le debe a quién.'),
+        h('button', { type: 'button', class: 'primary wide', onclick: function () { shareText(summaryText(balances, transfers)); } }, 'Compartir resumen')),
+      state.transfers.length ? h('section', { class: 'card' },
+        h('h2', null, 'Pagos ya hechos'),
+        h('ul', { class: 'plain' }, state.transfers.map(function (t) {
+          return h('li', { class: 'transfer' },
+            h('span', { class: 'arrow' }, byId(t.from).name + ' → ' + byId(t.to).name), h('strong', null, fmt(t.amount)),
+            h('button', { type: 'button', class: 'link danger', onclick: function () {
+              state.transfers = state.transfers.filter(function (x) { return x !== t; });
+              commit();
+            } }, 'Deshacer'));
+        }))) : null,
+      formulasCard(balances),
+    ];
+  }
+
+  /* ---------- vista: grupo ---------- */
+
+  function personInUse(id) {
+    return state.bills.some(function (b) { return b.payer === id || b.participants.indexOf(id) >= 0; }) ||
+      state.transfers.some(function (t) { return t.from === id || t.to === id; });
+  }
+
+  function personRow(p) {
+    const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: async function () {
+      if (!file.files[0]) return;
+      try { await savePhoto('p:' + p.id, await shrinkImage(file.files[0], 256)); render(); } catch (e) { toast(e.message); }
+    } });
+    return h('li', { class: 'person' },
+      h('button', { type: 'button', class: 'avatar-btn', title: 'Cambiar foto', 'aria-label': 'Cambiar foto de ' + p.name,
+        onclick: function () { file.click(); } }, avatar(p)),
+      file,
+      h('input', { type: 'text', value: p.name, maxLength: 24, 'aria-label': 'Nombre', onchange: function (ev) {
+        p.name = cleanText(ev.target.value, 24) || p.name; commit();
+      } }),
+      h('button', { type: 'button', class: 'ghost small', 'aria-label': 'Cambiar ícono de ' + p.name, onclick: function () {
+        const names = Object.keys(PERSON_ICONS);
+        p.icon = names[(names.indexOf(p.icon) + 1) % names.length];
+        commit();
+      } }, 'Ícono'),
+      h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar a ' + p.name, onclick: async function () {
+        if (state.people.length <= 1) { toast('Tiene que quedar al menos una persona'); return; }
+        if (personInUse(p.id)) { toast(p.name + ' aparece en facturas o pagos; bórralos primero'); return; }
+        if (!await ask('¿Quitar a ' + p.name + ' del grupo?')) return;
+        state.people = state.people.filter(function (x) { return x !== p; });
+        state.items.forEach(function (i) { if (i.by === p.id) i.by = null; if (i.mod === p.id) i.mod = null; });
+        deletePhoto('p:' + p.id);
+        if (me === p.id) me = state.people[0].id;
+        commit();
+      } }, '✕'));
+  }
+
+  /** Comprime el estado para el enlace. @param {object} obj estado @returns {Promise<string>} base64url */
+  async function pack(obj) {
+    const stream = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let bin = '';
+    bytes.forEach(function (b) { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  /** Inverso de pack. @param {string} text base64url @returns {Promise<object>} objeto sin validar */
+  async function unpack(text) {
+    const bin = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = Uint8Array.from(bin, function (ch) { return ch.charCodeAt(0); });
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return JSON.parse(await new Response(stream).text());
+  }
+
+  async function shareLink() {
+    try {
+      const url = location.origin + location.pathname + '#d=' + await pack(state);
+      if (navigator.share) { await navigator.share({ title: 'Mercado del Parche', url: url }); return; }
+      await navigator.clipboard.writeText(url);
+      toast('Enlace copiado. Pégalo en el grupo.');
+    } catch (e) {
+      if (e && e.name !== 'AbortError') toast('No se pudo crear el enlace');
+    }
+  }
+
+  async function importFromHash() {
+    const m = /^#d=([A-Za-z0-9_-]{1,200000})$/.exec(location.hash);
+    if (!m) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const incoming = sanitizeState(await unpack(m[1]));
+      if (!await ask('Te compartieron una versión de la lista (' + incoming.items.length + ' productos, ' + incoming.bills.length +
+        ' facturas). ¿Reemplazar lo que tienes en este teléfono?')) return;
+      state = incoming;
+      if (!byId(me)) me = state.people[0].id;
+      save();
+      toast('Lista actualizada');
+    } catch (e) {
+      toast('El enlace compartido no es válido');
+    }
+  }
+
+  function renderGrupo() {
+    const importFile = h('input', { type: 'file', accept: 'application/json,.json', class: 'hidden', onchange: async function () {
+      const f = importFile.files[0];
+      if (!f) return;
+      try {
+        if (f.size > 2 * 1024 * 1024) throw new Error('muy grande');
+        const incoming = sanitizeState(JSON.parse(await f.text()));
+        if (!await ask('¿Reemplazar la lista de este teléfono con la del archivo?')) return;
+        state = incoming;
+        if (!byId(me)) me = state.people[0].id;
+        commit();
+        toast('Lista importada');
+      } catch (e) { toast('Ese archivo no es una lista válida'); }
+    } });
+    const newName = h('input', { type: 'text', maxLength: 24, placeholder: 'Nombre de otra persona…', 'aria-label': 'Nombre de la persona nueva' });
+    return [
+      h('section', { class: 'card' },
+        h('h2', null, 'El parche'),
+        h('p', { class: 'hint' }, 'Toca el círculo para ponerle foto. Puedes cambiar el nombre y el ícono.'),
+        h('ul', { class: 'plain' }, state.people.map(personRow)),
+        h('form', { class: 'add', onsubmit: function (ev) {
+          ev.preventDefault();
+          const n = cleanText(newName.value, 24);
+          if (!n) { newName.focus(); return; }
+          if (state.people.length >= 30) { toast('Máximo 30 personas'); return; }
+          state.people.push({ id: uid(), name: n, icon: 'smile', c: state.people.length % COLORS });
+          commit();
+        } }, newName, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar persona' }, '+'))),
+      h('section', { class: 'card' },
+        h('h2', null, 'Compartir con el grupo'),
+        h('p', { class: 'hint' }, 'Esta app no tiene servidor: la lista vive en cada teléfono. Para que todos vean lo mismo, ' +
+          'comparte el enlace después de hacer cambios; quien lo abra recibe tu versión (lista, facturas y cuentas). ' +
+          'Las fotos no viajan en el enlace: mándalas por WhatsApp.'),
+        h('button', { type: 'button', class: 'primary wide', onclick: shareLink }, '🔗 Compartir enlace con mi versión'),
+        h('div', { class: 'row gap' },
+          h('button', { type: 'button', class: 'ghost', onclick: function () {
+            const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })), download: 'mercado-del-parche.json' });
+            a.click();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+          } }, 'Exportar archivo'),
+          h('button', { type: 'button', class: 'ghost', onclick: function () { importFile.click(); } }, 'Importar archivo'),
+          importFile)),
+      h('section', { class: 'card' },
+        h('h2', null, 'Empezar de cero'),
+        h('button', { type: 'button', class: 'ghost danger', onclick: async function () {
+          if (!await ask('Esto borra marcas, facturas, pagos y fotos de este teléfono y deja la lista original. ¿Seguro?')) return;
+          for (const key of Array.from(photoUrls.keys())) await deletePhoto(key);
+          state = seedState();
+          me = state.people[0].id;
+          commit();
+        } }, 'Reiniciar la lista')),
+    ];
+  }
+
+  /* ---------- render y arranque ---------- */
+
+  const VIEWS = { lista: renderLista, facturas: renderFacturas, cuentas: renderCuentas, grupo: renderGrupo };
+
+  function render() {
+    const view = $('view');
+    const kids = [].concat(VIEWS[tab]()).flat().filter(Boolean);
+    view.replaceChildren.apply(view, kids);
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
+    const left = state.items.filter(function (i) { return !i.done; }).length;
+    $('subtitle').textContent = left ? 'Faltan ' + left + ' cosas por comprar' : 'Todo comprado. ¡A prender el asador!';
+  }
+
+  /** Aplica el tema guardado, o el del sistema si no se ha elegido. @param {boolean} toggle true para cambiar al otro tema */
+  function applyTheme(toggle) {
+    const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    let theme = localStorage.getItem(THEME_KEY);
+    if (theme !== 'dark' && theme !== 'light') theme = systemDark ? 'dark' : 'light';
+    if (toggle) {
+      theme = theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem(THEME_KEY, theme);
+    }
+    document.documentElement.dataset.theme = theme;
+    $('themeBtn').textContent = theme === 'dark' ? '☀️' : '🌙';
+    $('themeBtn').title = theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+  }
+
+  async function init() {
+    document.querySelectorAll('[data-icon]').forEach(function (el) { el.replaceChildren(svgFrom(DOCK_ICONS[el.dataset.icon], 24)); });
+    applyTheme(false);
+    $('themeBtn').addEventListener('click', function () { applyTheme(true); });
+    load();
+    document.querySelectorAll('.tabs button').forEach(function (b) {
+      b.addEventListener('click', function () { tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
+    });
+    $('billForm').addEventListener('submit', submitBill);
+    $('billCancel').addEventListener('click', function () { $('billDialog').close(); });
+    $('itemForm').addEventListener('submit', submitItem);
+    $('itemCancel').addEventListener('click', function () { $('itemDialog').close(); });
+    $('confirmYes').addEventListener('click', function () { $('confirmDialog').close('yes'); });
+    $('confirmNo').addEventListener('click', function () { $('confirmDialog').close('no'); });
+    $('photoClose').addEventListener('click', function () { $('photoDialog').close(); });
+    $('billAmount').addEventListener('input', function (ev) {
+      const digits = ev.target.value.replace(/\D/g, '').slice(0, 10);
+      ev.target.value = digits ? Number(digits).toLocaleString('es-CO') : '';
+    });
+    await importFromHash();
+    render();
+    await loadPhotos();
+    render();
+  }
+
+  init();
+})();
