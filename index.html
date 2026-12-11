@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src https://altos-faf57-default-rtdb.firebaseio.com; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#1f1a17">
   <title>Mercado del Parche</title>
@@ -20,7 +20,7 @@
   <meta property="og:image:alt" content="Mercado del Parche: checklist de compras con los íconos del grupo">
   <meta property="og:locale" content="es_CO">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <header class="top">
@@ -30,6 +30,7 @@
         <h1>Mercado del Parche</h1>
         <p id="subtitle">Lista, facturas y cuentas claras</p>
       </div>
+      <span id="liveBadge" class="badge" hidden></span>
       <button type="button" id="themeBtn" class="theme" aria-label="Cambiar entre modo claro y oscuro">🌙</button>
     </div>
   </header>
@@ -105,7 +106,9 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="split.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="config.js?v=5"></script>
+  <script src="split.js?v=5"></script>
+  <script src="sync.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

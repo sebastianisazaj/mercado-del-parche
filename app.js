@@ -10,6 +10,13 @@
   const STORAGE_KEY = 'mercado-parche-v1';
   const ME_KEY = 'mercado-parche-yo';
   const THEME_KEY = 'mercado-parche-tema';
+  const ROOM_KEY = 'mercado-parche-sala';
+  const PENDING_KEY = 'mercado-parche-pendiente';
+  const STAMPS_KEY = 'mercado-parche-fotos';
+  const ROOM_RE = /^#r=([a-z0-9]{16,40})$/;
+  // Dirección pública de la base de datos en vivo (config.js). Vacía = solo en este teléfono.
+  const FIREBASE_URL = String((window.MERCADO_CONFIG || {}).firebaseUrl || '').replace(/\/+$/, '');
+  const TAB_ORDER = ['lista', 'facturas', 'cuentas', 'grupo'];
   const MAX_TEXT = 80;
   const MAX_AMOUNT = 1e9;
   const COLORS = 8;
@@ -53,17 +60,23 @@
   let onlyPending = false;
   let editingBill = null;
   let editingItem = null;
+  let room = null; // sala de la lista en vivo
+  let live = null; // conexión de sync.js
+  let liveStatus = 'local';
+  let joining = false; // true mientras llega la primera copia de la sala
+  let syncedFlat = {}; // lo último que se sabe que está (o va camino) en la sala
+  let pendingRender = false;
   const photoUrls = new Map(); // clave de foto -> object URL
 
   /* ---------- estado ---------- */
 
   /** Estado inicial con la lista del parche. @returns {object} estado nuevo */
   function seedState() {
-    const people = SEED_PEOPLE.map(function (p, i) { return { id: 'p' + i, name: p[0], icon: p[1], c: i % COLORS }; });
+    const people = SEED_PEOPLE.map(function (p, i) { return { id: 'p' + i, name: p[0], icon: p[1], c: i % COLORS, o: i, ph: 0 }; });
     const items = [];
     Object.keys(SEED_ITEMS).forEach(function (cat) {
       SEED_ITEMS[cat].forEach(function (it) {
-        items.push({ id: 'i' + items.length, cat: cat, name: it[0], qty: it[1], done: false, by: null, mod: null });
+        items.push({ id: 'i' + items.length, cat: cat, name: it[0], qty: it[1], done: false, by: null, mod: null, o: items.length });
       });
     });
     return { v: 1, people: people, items: items, bills: [], transfers: [] };
@@ -83,15 +96,17 @@
   function sanitizeState(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.people) || !Array.isArray(raw.items)) throw new Error('forma inválida');
     const okId = function (v) { return typeof v === 'string' && ID_RE.test(v); };
-    const people = raw.people.slice(0, 30).filter(function (p) { return p && okId(p.id); }).map(function (p) {
-      return { id: p.id, name: cleanText(p.name, 24) || 'Sin nombre', icon: PERSON_ICONS[p.icon] ? p.icon : (OLD_EMOJI[p.emoji] || 'smile'), c: (Number(p.c) | 0) % COLORS };
+    const order = function (v, idx) { const n = Number(v); return v != null && Number.isFinite(n) ? n : idx; };
+    const stamp = function (v) { const n = Number(v); return n > 0 && Number.isFinite(n) ? n : 0; };
+    const people = raw.people.slice(0, 30).filter(function (p) { return p && okId(p.id); }).map(function (p, idx) {
+      return { id: p.id, o: order(p.o, idx), ph: stamp(p.ph), name: cleanText(p.name, 24) || 'Sin nombre', icon: PERSON_ICONS[p.icon] ? p.icon : (OLD_EMOJI[p.emoji] || 'smile'), c: (Number(p.c) | 0) % COLORS };
     });
     if (!people.length) throw new Error('sin personas');
     const ids = new Set(people.map(function (p) { return p.id; }));
     const person = function (v) { return ids.has(v) ? v : null; };
     const cats = new Set(CATS.map(function (c) { return c.id; }));
-    const items = raw.items.slice(0, 500).filter(function (i) { return i && okId(i.id); }).map(function (i) {
-      return { id: i.id, cat: cats.has(i.cat) ? i.cat : 'otro', name: cleanText(i.name) || 'Sin nombre', qty: cleanText(i.qty),
+    const items = raw.items.slice(0, 500).filter(function (i) { return i && okId(i.id); }).map(function (i, idx) {
+      return { id: i.id, o: order(i.o, idx), cat: cats.has(i.cat) ? i.cat : 'otro', name: cleanText(i.name) || 'Sin nombre', qty: cleanText(i.qty),
         done: i.done === true, by: person(i.by), mod: person(i.mod) };
     });
     const amount = function (v) { const n = Math.round(Number(v)); return n > 0 && n <= MAX_AMOUNT ? n : 0; };
@@ -100,11 +115,11 @@
       const parts = Array.from(new Set(b.participants.filter(person)));
       if (!parts.length) return null;
       return { id: b.id, desc: cleanText(b.desc, 60) || 'Factura', amount: amount(b.amount), payer: b.payer, participants: parts,
-        date: Number(b.date) || 0, hasPhoto: b.hasPhoto === true };
+        date: Number(b.date) || 0, hasPhoto: b.hasPhoto === true, ph: b.hasPhoto === true ? (stamp(b.ph) || 1) : 0 };
     }).filter(Boolean);
     const transfers = (Array.isArray(raw.transfers) ? raw.transfers : []).slice(0, 500).filter(function (t) {
       return t && okId(t.id) && person(t.from) && person(t.to) && t.from !== t.to && amount(t.amount);
-    }).map(function (t) { return { id: t.id, from: t.from, to: t.to, amount: amount(t.amount) }; });
+    }).map(function (t, idx) { return { id: t.id, from: t.from, to: t.to, amount: amount(t.amount), o: order(t.o, idx) }; });
     return { v: 1, people: people, items: items, bills: bills, transfers: transfers };
   }
 
@@ -123,7 +138,7 @@
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { toast('No se pudo guardar en este navegador'); }
   }
 
-  function commit() { save(); render(); }
+  function commit() { save(); render(); if (live && !joining) pushDiff(); }
   function byId(id) { return state.people.find(function (p) { return p.id === id; }); }
 
   /* ---------- fotos (IndexedDB) ---------- */
@@ -152,8 +167,79 @@
     if (blob) photoUrls.set(key, URL.createObjectURL(blob)); else photoUrls.delete(key);
   }
 
-  async function savePhoto(key, blob) { await photoOp('readwrite', function (s) { return s.put(blob, key); }); setPhotoUrl(key, blob); }
-  async function deletePhoto(key) { try { await photoOp('readwrite', function (s) { return s.delete(key); }); } catch (e) { /* sin foto */ } setPhotoUrl(key, null); }
+  // Sellos de foto: qué versión de cada foto tiene este teléfono (para saber cuándo bajar una nueva).
+  function photoStamps() { try { return JSON.parse(localStorage.getItem(STAMPS_KEY)) || {}; } catch (e) { return {}; } }
+  function setPhotoStamp(key, stamp) {
+    const all = photoStamps();
+    if (stamp) all[key] = stamp; else delete all[key];
+    try { localStorage.setItem(STAMPS_KEY, JSON.stringify(all)); } catch (e) { /* sin espacio */ }
+  }
+  const remoteKey = function (key) { return key.replace(':', '_'); };
+
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result).split(',')[1] || ''); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function storePhoto(key, blob) { await photoOp('readwrite', function (s) { return s.put(blob, key); }); setPhotoUrl(key, blob); }
+
+  /** Guarda una foto aquí y, si hay lista en vivo, la sube. @param {string} key clave @param {Blob} blob imagen @returns {Promise<number>} sello de la foto */
+  async function savePhoto(key, blob) {
+    const stamp = Date.now();
+    await storePhoto(key, blob);
+    setPhotoStamp(key, stamp);
+    if (live) {
+      try { await live.photoPut(remoteKey(key), await blobToBase64(blob)); } catch (e) { toast('La foto quedó solo en este teléfono'); }
+    }
+    return stamp;
+  }
+
+  async function deletePhoto(key) {
+    try { await photoOp('readwrite', function (s) { return s.delete(key); }); } catch (e) { /* sin foto */ }
+    setPhotoUrl(key, null);
+    setPhotoStamp(key, 0);
+    if (live) live.photoDel(remoteKey(key));
+  }
+
+  function wantedPhotos() {
+    return state.people.filter(function (p) { return p.ph; }).map(function (p) { return ['p:' + p.id, p.ph]; })
+      .concat(state.bills.filter(function (b) { return b.hasPhoto; }).map(function (b) { return ['b:' + b.id, b.ph]; }));
+  }
+
+  const photoFetching = new Set();
+  /** Baja de la sala las fotos que este teléfono no tiene o tiene en una versión vieja. */
+  async function fetchMissingPhotos() {
+    if (!live) return;
+    const stamps = photoStamps();
+    for (const pair of wantedPhotos()) {
+      const key = pair[0];
+      const tag = key + '@' + pair[1];
+      if (stamps[key] === pair[1] || photoFetching.has(tag)) continue;
+      photoFetching.add(tag);
+      try {
+        const b64 = await live.photoGet(remoteKey(key));
+        if (!b64 || b64.length > 2000000 || !/^[A-Za-z0-9+/=]+$/.test(b64)) { photoFetching.delete(tag); continue; }
+        const bytes = Uint8Array.from(atob(b64), function (ch) { return ch.charCodeAt(0); });
+        await storePhoto(key, new Blob([bytes], { type: 'image/jpeg' }));
+        setPhotoStamp(key, pair[1]);
+        renderSoon();
+      } catch (e) { photoFetching.delete(tag); }
+    }
+  }
+
+  /** Sube todas las fotos locales (al crear una sala nueva). */
+  async function uploadAllPhotos() {
+    for (const pair of wantedPhotos()) {
+      try {
+        const blob = await photoOp('readonly', function (s) { return s.get(pair[0]); });
+        if (blob instanceof Blob && live) await live.photoPut(remoteKey(pair[0]), await blobToBase64(blob));
+      } catch (e) { /* se queda local */ }
+    }
+  }
 
   async function loadPhotos() {
     const keys = state.people.map(function (p) { return 'p:' + p.id; })
@@ -179,6 +265,129 @@
     return new Promise(function (resolve, reject) {
       canvas.toBlob(function (b) { if (b) resolve(b); else reject(new Error('No se pudo procesar la imagen')); }, 'image/jpeg', 0.8);
     });
+  }
+
+  /* ---------- lista en vivo ---------- */
+
+  /** Estado -> árbol por entidad, como se guarda en la sala. @param {object} st estado @returns {object} árbol */
+  function toTree(st) {
+    const tree = { people: {}, items: {}, bills: {}, transfers: {} };
+    st.people.forEach(function (p) { tree.people[p.id] = { name: p.name, icon: p.icon, c: p.c, o: p.o, ph: p.ph }; });
+    st.items.forEach(function (i) { tree.items[i.id] = { cat: i.cat, name: i.name, qty: i.qty, done: i.done, by: i.by, mod: i.mod, o: i.o }; });
+    st.bills.forEach(function (b) {
+      tree.bills[b.id] = { desc: b.desc, amount: b.amount, payer: b.payer, participants: b.participants, date: b.date, hasPhoto: b.hasPhoto, ph: b.ph };
+    });
+    st.transfers.forEach(function (t) { tree.transfers[t.id] = { from: t.from, to: t.to, amount: t.amount, o: t.o }; });
+    return tree;
+  }
+
+  /** Árbol de la sala -> estado validado. Lanza Error si no sirve. @param {object} tree árbol @returns {object} estado */
+  function fromTree(tree) {
+    const list = function (group, key) {
+      return Object.keys(group || {}).filter(function (id) { return group[id] && typeof group[id] === 'object'; })
+        .map(function (id) { return Object.assign({}, group[id], { id: id }); })
+        .sort(function (a, b) { return (Number(a[key]) || 0) - (Number(b[key]) || 0) || (a.id < b.id ? -1 : 1); });
+    };
+    const bills = list(tree.bills, 'date').map(function (b) {
+      if (b.participants && !Array.isArray(b.participants)) b.participants = Object.values(b.participants);
+      return b;
+    });
+    return sanitizeState({ people: list(tree.people, 'o'), items: list(tree.items, 'o'), bills: bills, transfers: list(tree.transfers, 'o') });
+  }
+
+  /** Envía a la sala solo las entidades que cambiaron desde el último envío. */
+  function pushDiff() {
+    const flat = Sync.flatten(toTree(state));
+    const patch = Sync.diff(syncedFlat, flat);
+    syncedFlat = flat;
+    if (Object.keys(patch).length) live.push(patch);
+  }
+
+  /** Llega una copia de la sala. @param {object} tree árbol con los cambios locales pendientes encima @param {boolean} first primer evento */
+  function onLiveData(tree, first) {
+    if (!tree.people || !Object.keys(tree.people).length) {
+      if (first) { // sala nueva o vacía: este teléfono sube su lista
+        joining = false;
+        syncedFlat = {};
+        pushDiff();
+        uploadAllPhotos();
+      }
+      return;
+    }
+    let incoming;
+    try { incoming = fromTree(tree); } catch (e) { return; }
+    joining = false;
+    state = incoming;
+    if (!byId(me)) me = state.people[0].id;
+    syncedFlat = Sync.flatten(toTree(state));
+    save();
+    renderSoon();
+    fetchMissingPhotos();
+  }
+
+  const STATUS_TEXT = { local: '', connecting: 'Conectando…', live: 'En vivo', offline: 'Sin conexión', denied: 'Sin permiso' };
+  function setLiveStatus(status) {
+    if (liveStatus === status) return;
+    liveStatus = status;
+    const badge = $('liveBadge');
+    badge.className = 'badge ' + status;
+    badge.textContent = STATUS_TEXT[status];
+    badge.hidden = status === 'local';
+    if (status === 'denied') toast('La base de datos rechazó la conexión');
+    if (tab === 'grupo') renderSoon();
+  }
+
+  /** Abre la conexión con la sala. @param {boolean} fresh true al crear o unirse (la sala manda); false al volver a abrir la app */
+  function connectLive(fresh) {
+    if (live) live.close();
+    joining = fresh;
+    syncedFlat = fresh ? {} : Sync.flatten(toTree(state));
+    let pending = {};
+    if (fresh) localStorage.removeItem(PENDING_KEY);
+    else { try { pending = JSON.parse(localStorage.getItem(PENDING_KEY)) || {}; } catch (e) { pending = {}; } }
+    setLiveStatus('connecting');
+    live = Sync.connect({ baseUrl: FIREBASE_URL, room: room, pending: pending, onData: onLiveData, onStatus: setLiveStatus,
+      onPending: function (p) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(p)); } catch (e) { /* sin espacio */ } } });
+  }
+
+  function newRoomId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(22)), function (b) { return (b % 36).toString(36); }).join('');
+  }
+
+  function startRoom() {
+    room = newRoomId();
+    localStorage.setItem(ROOM_KEY, room);
+    connectLive(true);
+    render();
+    toast('Lista en vivo activada. Comparte el enlace con el grupo.');
+  }
+
+  function leaveRoom() {
+    if (live) live.close();
+    live = null;
+    room = null;
+    localStorage.removeItem(ROOM_KEY);
+    localStorage.removeItem(PENDING_KEY);
+    setLiveStatus('local');
+    render();
+  }
+
+  async function shareLive() {
+    try {
+      const url = location.origin + location.pathname + '#r=' + room;
+      if (navigator.share) { await navigator.share({ title: 'Mercado del Parche', url: url }); return; }
+      await navigator.clipboard.writeText(url);
+      toast('Enlace copiado. Pégalo en el grupo.');
+    } catch (e) {
+      if (e && e.name !== 'AbortError') toast('No se pudo compartir el enlace');
+    }
+  }
+
+  /** Redibuja, salvo que alguien esté escribiendo en un campo de la vista (espera a que termine). */
+  function renderSoon() {
+    const el = document.activeElement;
+    if (el && el.matches && el.matches('#view input[type=text]')) { pendingRender = true; return; }
+    render();
   }
 
   /* ---------- utilidades de DOM ---------- */
@@ -428,7 +637,7 @@
       ev.preventDefault();
       const n = cleanText(name.value);
       if (!n) { name.focus(); return; }
-      state.items.push({ id: uid(), cat: cat.id, name: n, qty: cleanText(qty.value, 40), done: false, by: null, mod: me });
+      state.items.push({ id: uid(), cat: cat.id, name: n, qty: cleanText(qty.value, 40), done: false, by: null, mod: me, o: Date.now() });
       commit();
     } }, name, qty, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar' }, '+'));
   }
@@ -544,7 +753,7 @@
     const file = $('billPhoto').files[0];
     if (file) {
       try {
-        await savePhoto('b:' + bill.id, await shrinkImage(file, 1400));
+        bill.ph = await savePhoto('b:' + bill.id, await shrinkImage(file, 1200));
         bill.hasPhoto = true;
       } catch (e) {
         err.textContent = 'No se pudo guardar la foto: ' + e.message;
@@ -645,7 +854,7 @@
             avatar(from, 'sm'), h('span', { class: 'arrow' }, from.name + ' → ' + to.name), avatar(to, 'sm'),
             h('strong', null, fmt(t.amount)),
             h('button', { type: 'button', class: 'ghost small', onclick: function () {
-              state.transfers.push({ id: uid(), from: t.from, to: t.to, amount: t.amount });
+              state.transfers.push({ id: uid(), from: t.from, to: t.to, amount: t.amount, o: Date.now() });
               commit();
               toast('Pago registrado');
             } }, '✓ Ya pagó'));
@@ -675,7 +884,7 @@
   function personRow(p) {
     const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: async function () {
       if (!file.files[0]) return;
-      try { await savePhoto('p:' + p.id, await shrinkImage(file.files[0], 256)); render(); } catch (e) { toast(e.message); }
+      try { p.ph = await savePhoto('p:' + p.id, await shrinkImage(file.files[0], 256)); commit(); } catch (e) { toast(e.message); }
     } });
     return h('li', { class: 'person' },
       h('button', { type: 'button', class: 'avatar-btn', title: 'Cambiar foto', 'aria-label': 'Cambiar foto de ' + p.name,
@@ -730,6 +939,18 @@
   }
 
   async function importFromHash() {
+    const invite = ROOM_RE.exec(location.hash);
+    if (invite) {
+      history.replaceState(null, '', location.pathname);
+      if (!FIREBASE_URL) { toast('La lista en vivo no está configurada'); return; }
+      if (invite[1] === room) return;
+      if ((room || localStorage.getItem(STORAGE_KEY)) &&
+        !await ask('Te invitaron a la lista en vivo del grupo. Lo que hay en este teléfono se reemplaza por la lista compartida. ¿Unirte?')) return;
+      room = invite[1];
+      localStorage.setItem(ROOM_KEY, room);
+      connectLive(true);
+      return;
+    }
     const m = /^#d=([A-Za-z0-9_-]{1,200000})$/.exec(location.hash);
     if (!m) return;
     history.replaceState(null, '', location.pathname);
@@ -744,6 +965,43 @@
     } catch (e) {
       toast('El enlace compartido no es válido');
     }
+  }
+
+  function shareCard(importFile) {
+    const fileButtons = h('div', { class: 'row gap' },
+      h('button', { type: 'button', class: 'ghost', onclick: function () {
+        const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })), download: 'mercado-del-parche.json' });
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      } }, 'Exportar archivo'),
+      h('button', { type: 'button', class: 'ghost', onclick: function () { importFile.click(); } }, 'Importar archivo'),
+      importFile);
+    if (!FIREBASE_URL) {
+      return h('section', { class: 'card' },
+        h('h2', null, 'Compartir con el grupo'),
+        h('p', { class: 'hint' }, 'La lista vive en cada teléfono. Para que todos vean lo mismo, comparte el enlace después de hacer cambios; ' +
+          'quien lo abra recibe tu versión. Las fotos no viajan en el enlace.'),
+        h('button', { type: 'button', class: 'primary wide', onclick: shareLink }, '🔗 Compartir enlace con mi versión'),
+        fileButtons);
+    }
+    if (!room) {
+      return h('section', { class: 'card' },
+        h('h2', null, 'Lista en vivo'),
+        h('p', { class: 'hint' }, 'Actívala para que todo el grupo vea los cambios al instante en sus teléfonos: lo que se marca, las facturas, las fotos y los pagos. ' +
+          'Tu lista actual se sube y recibes un enlace para compartir.'),
+        h('button', { type: 'button', class: 'primary wide', onclick: startRoom }, 'Activar lista en vivo'),
+        fileButtons);
+    }
+    return h('section', { class: 'card' },
+      h('h2', null, 'Lista en vivo', h('span', { class: 'badge inline ' + liveStatus }, STATUS_TEXT[liveStatus])),
+      h('p', { class: 'hint' }, 'Los cambios se guardan y aparecen solos en todos los teléfonos. Sin señal puedes seguir marcando: se envían al volver la conexión. ' +
+        'Cualquiera que tenga el enlace puede ver y cambiar la lista, así que compártelo solo en el grupo.'),
+      h('button', { type: 'button', class: 'primary wide', onclick: shareLive }, '🔗 Compartir enlace de la lista en vivo'),
+      h('div', { class: 'row gap' },
+        h('button', { type: 'button', class: 'ghost danger', onclick: async function () {
+          if (await ask('¿Salir de la lista en vivo? Este teléfono conserva una copia, pero deja de recibir y enviar cambios.')) leaveRoom();
+        } }, 'Salir de la lista en vivo')),
+      fileButtons);
   }
 
   function renderGrupo() {
@@ -771,27 +1029,15 @@
           const n = cleanText(newName.value, 24);
           if (!n) { newName.focus(); return; }
           if (state.people.length >= 30) { toast('Máximo 30 personas'); return; }
-          state.people.push({ id: uid(), name: n, icon: 'smile', c: state.people.length % COLORS });
+          state.people.push({ id: uid(), name: n, icon: 'smile', c: state.people.length % COLORS, o: Date.now(), ph: 0 });
           commit();
         } }, newName, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar persona' }, '+'))),
-      h('section', { class: 'card' },
-        h('h2', null, 'Compartir con el grupo'),
-        h('p', { class: 'hint' }, 'Esta app no tiene servidor: la lista vive en cada teléfono. Para que todos vean lo mismo, ' +
-          'comparte el enlace después de hacer cambios; quien lo abra recibe tu versión (lista, facturas y cuentas). ' +
-          'Las fotos no viajan en el enlace: mándalas por WhatsApp.'),
-        h('button', { type: 'button', class: 'primary wide', onclick: shareLink }, '🔗 Compartir enlace con mi versión'),
-        h('div', { class: 'row gap' },
-          h('button', { type: 'button', class: 'ghost', onclick: function () {
-            const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })), download: 'mercado-del-parche.json' });
-            a.click();
-            setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-          } }, 'Exportar archivo'),
-          h('button', { type: 'button', class: 'ghost', onclick: function () { importFile.click(); } }, 'Importar archivo'),
-          importFile)),
+      shareCard(importFile),
       h('section', { class: 'card' },
         h('h2', null, 'Empezar de cero'),
         h('button', { type: 'button', class: 'ghost danger', onclick: async function () {
-          if (!await ask('Esto borra marcas, facturas, pagos y fotos de este teléfono y deja la lista original. ¿Seguro?')) return;
+          if (!await ask(room ? 'Esto borra marcas, facturas, pagos y fotos PARA TODO EL GRUPO y deja la lista original. ¿Seguro?'
+            : 'Esto borra marcas, facturas, pagos y fotos de este teléfono y deja la lista original. ¿Seguro?')) return;
           for (const key of Array.from(photoUrls.keys())) await deletePhoto(key);
           state = seedState();
           me = state.people[0].id;
@@ -805,6 +1051,7 @@
   const VIEWS = { lista: renderLista, facturas: renderFacturas, cuentas: renderCuentas, grupo: renderGrupo };
 
   function render() {
+    pendingRender = false;
     const view = $('view');
     const kids = [].concat(VIEWS[tab]()).flat().filter(Boolean);
     view.replaceChildren.apply(view, kids);
@@ -833,7 +1080,17 @@
     $('themeBtn').addEventListener('click', function () { applyTheme(true); });
     load();
     document.querySelectorAll('.tabs button').forEach(function (b) {
-      b.addEventListener('click', function () { tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
+      b.addEventListener('click', function () {
+        if (b.dataset.tab === tab) return;
+        const forward = TAB_ORDER.indexOf(b.dataset.tab) > TAB_ORDER.indexOf(tab);
+        tab = b.dataset.tab;
+        render();
+        window.scrollTo(0, 0);
+        const view = $('view'); // reinicia la animación de entrada
+        view.classList.remove('slide-left', 'slide-right');
+        void view.offsetWidth;
+        view.classList.add(forward ? 'slide-left' : 'slide-right');
+      });
     });
     $('billForm').addEventListener('submit', submitBill);
     $('billCancel').addEventListener('click', function () { $('billDialog').close(); });
@@ -846,10 +1103,20 @@
       const digits = ev.target.value.replace(/\D/g, '').slice(0, 10);
       ev.target.value = digits ? Number(digits).toLocaleString('es-CO') : '';
     });
+    $('view').addEventListener('focusout', function () {
+      if (!pendingRender) return;
+      setTimeout(function () { if (pendingRender) renderSoon(); }, 200);
+    });
+    const savedRoom = localStorage.getItem(ROOM_KEY);
+    if (FIREBASE_URL && savedRoom && /^[a-z0-9]{16,40}$/.test(savedRoom)) room = savedRoom;
+    render(); // la lista se ve detrás si hay que preguntar algo
     await importFromHash();
+    if (room && !live) connectLive(false);
+    window.addEventListener('hashchange', function () { importFromHash().then(render); });
     render();
     await loadPhotos();
     render();
+    fetchMissingPhotos();
   }
 
   init();

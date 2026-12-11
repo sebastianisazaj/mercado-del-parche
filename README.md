@@ -25,24 +25,36 @@ El código está en [`split.js`](split.js) y las pruebas en [`tests/split.test.j
 
 ## Dónde viven los datos
 
-No hay servidor. La lista, las facturas y los pagos se guardan en el navegador de cada teléfono (`localStorage`)
-y las fotos en `IndexedDB`. Para sincronizar, usa **Grupo → Compartir enlace**: el enlace lleva tu versión comprimida
-y quien lo abre decide si reemplaza la suya. Las fotos no viajan en el enlace.
+Cada teléfono guarda la lista en su navegador (`localStorage`) y las fotos en `IndexedDB`, así que funciona sin conexión.
+
+**Lista en vivo (opcional).** Si `config.js` tiene la dirección de una Firebase Realtime Database, en **Grupo** aparece
+"Activar lista en vivo": la lista se sube a una sala con un código aleatorio y se comparte un enlace (`#r=código`).
+Todos los que abran ese enlace ven los cambios al instante. La app habla con la API REST de Firebase directamente
+(`sync.js`, sin SDK): lee con `EventSource` y escribe solo la entidad que cambió, para que dos personas no se pisen.
+Sin señal, los cambios quedan en cola y se envían al volver la conexión.
+
+No hay inicio de sesión: quien tenga el enlace de la sala puede ver y editar. Reglas de la base de datos:
+
+```json
+{ "rules": { "parches": { "$room": { ".read": true, ".write": true } } } }
+```
+
+Sin base de datos configurada, se puede compartir una copia con **Grupo → Compartir enlace** (las fotos no viajan).
 
 ## Correr y probar
 
 ```
 python -m http.server 3210     # abrir http://localhost:3210
-node --test tests/split.test.js
+node --test tests/split.test.js tests/sync.test.js
 ```
 
 ## Seguridad
 
 - Content-Security-Policy estricta (`default-src 'none'`, sin `unsafe-inline` ni `unsafe-eval`; `blob:` solo para mostrar las fotos locales).
 - El DOM se arma con `textContent`, nunca con `innerHTML`; todo dato importado se valida campo por campo.
-- Sin secretos, sin llamadas de red, sin librerías externas.
+- Sin secretos ni librerías externas. La única conexión de red es a la base de datos de la lista en vivo, si se configura (`connect-src` en la CSP).
 
 ## Uso de IA
 
-Todo el código de este repositorio (`index.html`, `styles.css`, `app.js`, `split.js`, pruebas y este README)
+Todo el código de este repositorio (`index.html`, `styles.css`, `app.js`, `split.js`, `sync.js`, `config.js`, pruebas y este README)
 fue generado con Claude Code (Claude, Anthropic) y debe revisarse como código de un tercero.

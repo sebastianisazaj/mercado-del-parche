@@ -328,3 +328,38 @@ dialog::backdrop { background: rgba(0, 0, 0, .32); -webkit-backdrop-filter: blur
   -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost);
   border: 1px solid var(--glass-border);
 }
+
+/* ---------- lista en vivo ---------- */
+.theme { margin-left: 0; }
+.badge {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: var(--glass); border: 1px solid var(--glass-border); color: var(--muted);
+}
+.badge[hidden] { display: none; }
+.badge[hidden] + .theme { margin-left: auto; }
+.badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.badge.live { color: var(--pos); }
+.badge.live::before { background: var(--pos); animation: pulse 1.8s ease-in-out infinite; }
+.badge.offline::before, .badge.denied::before { background: var(--neg); }
+.badge.inline { margin-left: 8px; font-size: 11px; padding: 3px 9px; }
+.badge.inline.local { display: none; }
+@keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
+
+/* ---------- animación al cambiar de pestaña ---------- */
+#view.slide-left { animation: slideLeft .28s cubic-bezier(.2, .8, .2, 1); }
+#view.slide-right { animation: slideRight .28s cubic-bezier(.2, .8, .2, 1); }
+@keyframes slideLeft { from { opacity: 0; transform: translateX(28px); } }
+@keyframes slideRight { from { opacity: 0; transform: translateX(-28px); } }
+#view.slide-left > *, #view.slide-right > * { animation: rise .34s cubic-bezier(.2, .8, .2, 1) backwards; }
+#view > *:nth-child(2) { animation-delay: .04s; }
+#view > *:nth-child(3) { animation-delay: .08s; }
+#view > *:nth-child(4) { animation-delay: .12s; }
+#view > *:nth-child(n+5) { animation-delay: .16s; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+.tabs button span { transition: background-color .25s, transform .25s cubic-bezier(.2, .8, .2, 1); }
+.tabs button.active span { transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) {
+  #view, #view > *, dialog[open], .badge.live::before { animation: none !important; }
+  .tabs button span { transition: none; }
+}
