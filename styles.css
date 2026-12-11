@@ -363,3 +363,91 @@ dialog::backdrop { background: rgba(0, 0, 0, .32); -webkit-backdrop-filter: blur
   #view, #view > *, dialog[open], .badge.live::before { animation: none !important; }
   .tabs button span { transition: none; }
 }
+
+/* ---------- íconos a color ---------- */
+.ic { width: 1.3em; height: 1.3em; flex: none; vertical-align: -.28em; display: inline-block; }
+.ic.tiny { width: 1em; height: 1em; vertical-align: -.15em; }
+.ic.cat-ic { width: 26px; height: 26px; margin-right: 6px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .2)); }
+.icon { display: inline-grid; place-items: center; }
+.icon .ic { width: 20px; height: 20px; }
+.primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ghost.small { display: inline-flex; align-items: center; gap: 5px; }
+.plus { display: grid; place-items: center; }
+.plus .ic { width: 22px; height: 22px; }
+.flame { font-size: 0; filter: drop-shadow(0 0 10px rgba(255, 122, 61, .7)); }
+.flame .ic { width: 44px; height: 44px; display: block; transform-origin: 50% 90%; animation: flicker 2.4s ease-in-out infinite; }
+.theme { display: grid; place-items: center; }
+.theme .ic { width: 24px; height: 24px; animation: spinIn .5s cubic-bezier(.2, .8, .2, 1); }
+.thumb.empty .ic { width: 34px; height: 34px; }
+.ringtitle .ic { width: 1.4em; height: 1.4em; animation: popIn .6s cubic-bezier(.3, 1.6, .5, 1); }
+.formulas summary .ic { margin-right: 4px; }
+@keyframes flicker { 0%, 100% { transform: scale(1) rotate(-1.5deg); } 35% { transform: scale(1.06, .97) rotate(1.5deg); } 70% { transform: scale(.97, 1.05) rotate(-.5deg); } }
+@keyframes spinIn { from { transform: rotate(-140deg) scale(.4); opacity: 0; } }
+@keyframes popIn { from { transform: scale(0); opacity: 0; } }
+
+/* ---------- movimiento ---------- */
+button, .chip { transition: transform .16s cubic-bezier(.2, .8, .2, 1), background-color .2s, border-color .2s, box-shadow .2s, opacity .2s; }
+button:active, .chip:active { transform: scale(.94); }
+.plus:active .ic { transform: rotate(90deg); }
+.plus .ic { transition: transform .25s cubic-bezier(.3, 1.6, .5, 1); }
+.icon:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.card { transition: background-color .25s, border-color .25s, box-shadow .25s; }
+
+/* barra inferior: píldora que se desliza */
+.dock-pill {
+  position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 4);
+  border-radius: 24px; background: color-mix(in srgb, var(--ember) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 30%, transparent);
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform .42s cubic-bezier(.3, 1.35, .5, 1);
+}
+.tabs button { position: relative; z-index: 1; }
+.tabs button.active span { background: transparent; color: var(--ember); transform: none; }
+.tabs button.active svg { animation: dockBounce .5s cubic-bezier(.3, 1.6, .5, 1); }
+.tabs button:active { transform: scale(.9); }
+@keyframes dockBounce { 0% { transform: translateY(0) scale(1); } 40% { transform: translateY(-5px) scale(1.18); } 100% { transform: translateY(0) scale(1); } }
+
+/* anillo de progreso animado */
+@property --p { syntax: "<number>"; inherits: false; initial-value: 0; }
+.ring { transition: --p .7s cubic-bezier(.2, .8, .2, 1); }
+.bar { transition: width .7s cubic-bezier(.2, .8, .2, 1); }
+
+/* marcar, desmarcar, agregar, editar, quitar */
+.item.just-done input[type=checkbox] { animation: tick .5s cubic-bezier(.3, 1.6, .5, 1); }
+.item.just-done input[type=checkbox]::after { animation: drawCheck .35s .08s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+.item.just-done .iname { animation: strike .45s ease-out; }
+.item.just-done .avatar { animation: popIn .45s .12s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+.item.just-done { animation: rowGlow .7s ease-out; }
+.item.just-undone input[type=checkbox] { animation: untick .35s ease-out; }
+.item.just-added, .person.just-added, .bill.just-added { animation: addIn .5s cubic-bezier(.2, .8, .2, 1), rowGlow 1.1s ease-out; }
+.item.just-edited, .bill.just-edited { animation: rowGlow 1s ease-out; }
+.leaving { animation: leaveOut .28s ease-in forwards; pointer-events: none; overflow: hidden; }
+.chip.just-picked { animation: picked .4s cubic-bezier(.3, 1.6, .5, 1); }
+.chip.just-picked .avatar { animation: popIn .45s cubic-bezier(.3, 1.6, .5, 1); }
+.count { transition: background-color .3s, color .3s; }
+.count.pop { animation: countPop .6s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes tick { 0% { transform: scale(.7); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ember) 60%, transparent); } 55% { transform: scale(1.22); } 100% { transform: scale(1); box-shadow: 0 0 0 14px transparent; } }
+@keyframes drawCheck { from { transform: rotate(45deg) scale(0); } }
+@keyframes untick { from { transform: scale(1.2); background: var(--ember); } }
+@keyframes strike { from { text-decoration-color: transparent; color: var(--ink); } }
+@keyframes rowGlow { 0% { background-color: color-mix(in srgb, var(--ember) 22%, transparent); } 100% { background-color: transparent; } }
+@keyframes addIn { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
+@keyframes leaveOut { from { max-height: 140px; opacity: 1; } to { max-height: 0; opacity: 0; transform: translateX(40px); padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; border-width: 0; } }
+@keyframes picked { 0% { transform: scale(.9); } 60% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes countPop { 0% { transform: scale(1); } 45% { transform: scale(1.45); } 100% { transform: scale(1); } }
+
+
+/* confeti */
+.confetti { position: fixed; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; }
+.confetti i { position: absolute; top: -16px; width: 9px; height: 14px; border-radius: 2px; animation: fall 2.4s cubic-bezier(.2, .6, .5, 1) forwards; }
+.confetti i:nth-child(3n) { width: 8px; height: 8px; border-radius: 50%; }
+@keyframes fall { to { transform: translate(var(--x, 0), 108vh) rotate(var(--r, 360deg)); opacity: .85; } }
+
+/* diálogos y aviso */
+dialog[open]::backdrop { animation: fadeIn .2s ease-out; }
+@keyframes fadeIn { from { opacity: 0; } }
+details[open] > :not(summary) { animation: rise .3s cubic-bezier(.2, .8, .2, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

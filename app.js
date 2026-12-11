@@ -25,14 +25,14 @@
   const ID_RE = /^[a-z0-9]{1,16}$/;
 
   const CATS = [
-    { id: 'prot', name: 'Proteínas', emoji: '🥩' },
-    { id: 'lact', name: 'Lácteos y huevos', emoji: '🥚' },
-    { id: 'pan', name: 'Arepas y panes', emoji: '🫓' },
-    { id: 'desp', name: 'Despensa', emoji: '🥫' },
-    { id: 'verd', name: 'Verduras y frutas', emoji: '🥑' },
-    { id: 'gas', name: 'Gaseosa', emoji: '🥤' },
-    { id: 'alc', name: 'Alcohol', emoji: '🍻' },
-    { id: 'otro', name: 'Otros', emoji: '🧺' },
+    { id: 'prot', name: 'Proteínas', icon: 'meat' },
+    { id: 'lact', name: 'Lácteos y huevos', icon: 'egg' },
+    { id: 'pan', name: 'Arepas y panes', icon: 'arepa' },
+    { id: 'desp', name: 'Despensa', icon: 'can' },
+    { id: 'verd', name: 'Verduras y frutas', icon: 'carrot' },
+    { id: 'gas', name: 'Gaseosa', icon: 'soda' },
+    { id: 'alc', name: 'Alcohol', icon: 'beer' },
+    { id: 'otro', name: 'Otros', icon: 'basket' },
   ];
 
   const SEED_ITEMS = {
@@ -321,6 +321,22 @@
     let incoming;
     try { incoming = fromTree(tree); } catch (e) { return; }
     joining = false;
+    const incomingFlat = Sync.flatten(toTree(incoming));
+    if (!keepTicks && JSON.stringify(incomingFlat) === JSON.stringify(Sync.flatten(toTree(state)))) {
+      syncedFlat = incomingFlat; // eco de un cambio propio: no hay nada que redibujar
+      fetchMissingPhotos();
+      return;
+    }
+    if (!first) { // resalta lo que cambió otra persona
+      const before = {};
+      state.items.forEach(function (i) { before[i.id] = i.done; });
+      incoming.items.forEach(function (i) {
+        if (!(i.id in before)) flash.set(i.id, 'just-added');
+        else if (before[i.id] !== i.done) flash.set(i.id, i.done ? 'just-done' : 'just-undone');
+      });
+      const knownBills = new Set(state.bills.map(function (b) { return b.id; }));
+      incoming.bills.forEach(function (b) { if (!knownBills.has(b.id)) flash.set(b.id, 'just-added'); });
+    }
     state = incoming;
     if (!byId(me)) me = state.people[0].id;
     syncedFlat = Sync.flatten(toTree(state));
@@ -529,6 +545,186 @@
       ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1.1, 'stroke-linecap': 'round', opacity: 0.5, d: 'M10 12.500c2.500-3 6-5 10.500-6' }]],
   };
 
+  // Íconos de la interfaz (categorías y botones), a color, en la misma grilla de 32x32.
+  const UI_ICONS = {
+    meat: [
+      ['defs', {}, [grad('radialGradient', 'mtBody', { cx: 0.35, cy: 0.3, r: 0.9 }, [[0, '#ff9e92'], [0.5, '#e53935'], [1, '#8e1414']])]],
+      GROUND,
+      ['path', { fill: 'url(#mtBody)', stroke: '#ffe3da', 'stroke-width': 1.8, d: 'M6 13c0-5 5-8 11-8 6 0 10 3.5 10 8 0 3-2 5-4.5 5.5-2 .4-3 1.5-3.5 3.5-.8 3-3.5 4.5-7 4.5C8.5 27 6 20 6 13Z' }],
+      ['path', { fill: 'none', stroke: '#ffb9ad', 'stroke-width': 1.3, 'stroke-linecap': 'round', d: 'M17 9.500c2 0 4 1 5 2.500M15.500 17.500c1.500.5 3 .3 4-.5M10 20c.5 1.500 1.500 2.500 3 3' }],
+      ['circle', { cx: 12.3, cy: 13, r: 2.8, fill: '#fff6ee', stroke: '#e7c7b5', 'stroke-width': 1 }],
+      ['circle', { cx: 12.3, cy: 13, r: 1, fill: '#e7c7b5' }],
+      ['ellipse', { cx: 19.5, cy: 8.4, rx: 3, ry: 1, fill: '#fff', opacity: 0.45, transform: 'rotate(8 19.5 8.4)' }]],
+    egg: [
+      ['defs', {}, [grad('radialGradient', 'egYolk', { cx: 0.35, cy: 0.3, r: 0.85 }, [[0, '#fff0a0'], [0.5, '#ffb300'], [1, '#e07b00']])]],
+      GROUND,
+      ['path', { fill: '#fffdf7', stroke: '#e6dccb', 'stroke-width': 1.2, d: 'M16 5c5 0 7 2 9.5 5 2.500 3 3.500 7 1.500 10.500-2 3.500-6 6-11 6S6.500 25 4.500 21 4 13 7 9.500 12 5 16 5Z' }],
+      ['ellipse', { cx: 16.6, cy: 17.2, rx: 6, ry: 5.6, fill: '#e9dfcc', opacity: 0.7 }],
+      ['circle', { cx: 15.6, cy: 15.6, r: 5.4, fill: 'url(#egYolk)' }],
+      ['ellipse', { cx: 13.7, cy: 13.4, rx: 1.9, ry: 1.2, fill: '#fff', opacity: 0.8, transform: 'rotate(-30 13.7 13.4)' }]],
+    arepa: [
+      ['defs', {}, [grad('radialGradient', 'arTop', { cx: 0.38, cy: 0.3, r: 0.85 }, [[0, '#fff6d6'], [0.6, '#f3d27e'], [1, '#d1a044']])]],
+      GROUND,
+      ['ellipse', { cx: 16, cy: 18.5, rx: 12.5, ry: 9, fill: '#b9812a' }],
+      ['ellipse', { cx: 16, cy: 15.5, rx: 12.5, ry: 9, fill: 'url(#arTop)' }],
+      ['ellipse', { cx: 11, cy: 13, rx: 2.4, ry: 1.5, fill: '#a9661c', opacity: 0.75 }],
+      ['ellipse', { cx: 19.5, cy: 11.5, rx: 1.7, ry: 1, fill: '#a9661c', opacity: 0.65 }],
+      ['ellipse', { cx: 18, cy: 18, rx: 2.8, ry: 1.6, fill: '#a9661c', opacity: 0.7 }],
+      ['ellipse', { cx: 9.5, cy: 17.8, rx: 1.5, ry: 0.9, fill: '#a9661c', opacity: 0.6 }],
+      ['ellipse', { cx: 23.5, cy: 15.5, rx: 1.3, ry: 0.8, fill: '#a9661c', opacity: 0.55 }],
+      ['ellipse', { cx: 12.5, cy: 9.6, rx: 4, ry: 1.2, fill: '#fff', opacity: 0.55, transform: 'rotate(-12 12.5 9.6)' }]],
+    can: [
+      ['defs', {}, [
+        grad('linearGradient', 'cnBody', { x1: 0, y1: 0, x2: 1, y2: 0 }, [[0, '#ff6b5e'], [0.4, '#e53935'], [1, '#8e1414']]),
+        grad('linearGradient', 'cnLid', { x1: 0, y1: 0, x2: 1, y2: 0 }, [[0, '#f4f7fa'], [1, '#9aa5b3']])]],
+      GROUND,
+      ['rect', { x: 7.5, y: 7, width: 17, height: 21, rx: 2.5, fill: 'url(#cnBody)' }],
+      ['rect', { x: 7.5, y: 12, width: 17, height: 10, fill: '#fff4e0' }],
+      ['circle', { cx: 16, cy: 17, r: 3.4, fill: '#e53935' }],
+      ['path', { fill: '#43a047', d: 'M16 13.200c1-.9 2.200-.9 3 0-1 .6-2 .7-3 0Zm0 0c-1-.9-2.200-.9-3 0 1 .6 2 .7 3 0Z' }],
+      ['ellipse', { cx: 16, cy: 7, rx: 8.5, ry: 2.6, fill: 'url(#cnLid)', stroke: '#8792a0', 'stroke-width': 0.8 }],
+      ['rect', { x: 9.3, y: 9.5, width: 1.6, height: 17, rx: 0.8, fill: '#fff', opacity: 0.45 }]],
+    carrot: [
+      ['defs', {}, [grad('linearGradient', 'crBody', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#ffb74d'], [0.5, '#f57c00'], [1, '#c25100']])]],
+      GROUND,
+      ['path', { fill: '#2e8b3a', d: 'M20.500 9.500c-.5-3.500 1-6 3.500-7.500 1 2.800 0 5.500-2.500 7.500Z' }],
+      ['path', { fill: '#4caf50', d: 'M21.500 10.500c2-2.800 4.800-3.500 7.500-2.500-1.300 2.800-4 4.200-7 3.500Z' }],
+      ['path', { fill: '#66bb6a', d: 'M20.800 10c-2.300-2-2.800-4.500-1.800-7 2.300 1.500 3.300 4 2.600 6.600Z' }],
+      ['path', { fill: 'url(#crBody)', d: 'M20 9c3 2 3.500 5 1.500 8L12 28c-1 1.200-3 .2-2.500-1.400L14 12c1-3 3.500-4.500 6-3Z' }],
+      ['path', { fill: 'none', stroke: '#b44a00', 'stroke-width': 1.1, 'stroke-linecap': 'round', opacity: 0.7, d: 'M15.500 13.500l2.500 1M14 18l2.300 1M12.700 22.500l2 .8' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1.1, 'stroke-linecap': 'round', opacity: 0.5, d: 'M15.500 11.500l-3.500 12' }]],
+    soda: [
+      ['defs', {}, [grad('linearGradient', 'sdBody', { x1: 0, y1: 0, x2: 1, y2: 0 }, [[0, '#ff6b6b'], [0.45, '#e03131'], [1, '#8a1010']])]],
+      GROUND,
+      ['path', { fill: 'none', stroke: '#ffd43b', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', d: 'M17 9l3-6.500h3.500' }],
+      ['path', { fill: 'url(#sdBody)', d: 'M8 10h16l-2 17a2 2 0 0 1-2 1.800h-8a2 2 0 0 1-2-1.800Z' }],
+      ['path', { fill: '#fff', opacity: 0.9, d: 'M8.700 16c3-2 5 2 7.300 0s4.300-2 7.300 0l-.5 4c-2.800-2-4.600 2-6.800 0s-4.200-2-6.800 0Z' }],
+      ['rect', { x: 6.8, y: 8, width: 18.4, height: 3.2, rx: 1.6, fill: '#f8f9fa', stroke: '#ced4da', 'stroke-width': 0.8 }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1.3, 'stroke-linecap': 'round', opacity: 0.5, d: 'M10.500 13l1.300 13' }]],
+    basket: [
+      ['defs', {}, [grad('linearGradient', 'bkBody', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#f0c27a'], [0.5, '#cf9440'], [1, '#93591a']])]],
+      GROUND,
+      ['path', { fill: 'none', stroke: '#a86a1f', 'stroke-width': 2.6, 'stroke-linecap': 'round', d: 'M9 13c0-5 3-8.500 7-8.500s7 3.500 7 8.500' }],
+      ['path', { fill: 'url(#bkBody)', d: 'M5 13h22l-2.500 12a2.500 2.500 0 0 1-2.500 2h-12a2.500 2.500 0 0 1-2.500-2Z' }],
+      ['path', { fill: 'none', stroke: '#7a4712', 'stroke-width': 1.2, opacity: 0.55, d: 'M10 14l1.500 13M16 14v13M22 14l-1.500 13M6.300 19h19.400M7.200 23h17.600' }],
+      ['rect', { x: 4, y: 11.5, width: 24, height: 3.4, rx: 1.7, fill: '#d9a352', stroke: '#93591a', 'stroke-width': 0.8 }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: 0.5, d: 'M6 12.700h12' }]],
+    pencil: [
+      ['defs', {}, [grad('linearGradient', 'pnBody', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#ffe082'], [0.5, '#ffb300'], [1, '#f57c00']])]],
+      ['path', { fill: 'url(#pnBody)', d: 'M21.500 5.500l5 5L11 26l-5-5Z' }],
+      ['path', { fill: '#f6dfbd', d: 'M6 21l5 5-6.800 1.800Z' }],
+      ['path', { fill: '#37474f', d: 'M4.200 27.800l.8-3.200 2.400 2.400Z' }],
+      ['path', { fill: '#ff8a80', d: 'M23 4l1.600-1.600a1.600 1.600 0 0 1 2.300 0l2.700 2.700a1.600 1.600 0 0 1 0 2.300L28 9Z' }],
+      ['path', { fill: '#cfd8dc', d: 'M21.500 5.500L23 4l5 5-1.500 1.500Z' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: 0.6, d: 'M20 9l-11 11' }]],
+    x: [['path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 2.8, 'stroke-linecap': 'round', d: 'M9.500 9.500l13 13M22.500 9.500l-13 13' }]],
+    plus: [['path', { fill: 'none', stroke: '#fff', 'stroke-width': 3.6, 'stroke-linecap': 'round', d: 'M16 7v18M7 16h18' }]],
+    link: [
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 3, 'stroke-linecap': 'round', d: 'M13.500 18.500a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-1.500 1.500' }],
+      ['path', { fill: 'none', stroke: '#ffe8d9', 'stroke-width': 3, 'stroke-linecap': 'round', d: 'M18.500 13.500a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l1.500-1.500' }]],
+    share: [
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', d: 'M16 19V4.500M10.500 10L16 4.500l5.500 5.500M7 16v9.500a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V16' }]],
+    check: [
+      ['defs', {}, [grad('radialGradient', 'ckBody', { cx: 0.35, cy: 0.3, r: 0.9 }, [[0, '#8ce99a'], [0.6, '#37b24d'], [1, '#1b6e2c']])]],
+      ['circle', { cx: 16, cy: 16, r: 13, fill: 'url(#ckBody)' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 3.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', d: 'M9.500 16.500l4.300 4.300 8.700-9.300' }]],
+    camera: [
+      ['defs', {}, [
+        grad('linearGradient', 'cmBody', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#90a4ae'], [1, '#37474f']]),
+        grad('radialGradient', 'cmLens', { cx: 0.35, cy: 0.3, r: 0.9 }, [[0, '#90caf9'], [0.6, '#1e88e5'], [1, '#0d3c78']])]],
+      ['path', { fill: '#546e7a', d: 'M11 10l2-4h6l2 4Z' }],
+      ['rect', { x: 3.5, y: 9, width: 25, height: 17.5, rx: 4, fill: 'url(#cmBody)' }],
+      ['circle', { cx: 16, cy: 17.6, r: 6, fill: '#eceff1' }],
+      ['circle', { cx: 16, cy: 17.6, r: 4.2, fill: 'url(#cmLens)' }],
+      ['circle', { cx: 14.6, cy: 16.2, r: 1.1, fill: '#fff', opacity: 0.85 }],
+      ['circle', { cx: 24.3, cy: 12.6, r: 1.2, fill: '#ffd54f' }]],
+    receipt: [
+      ['path', { fill: '#fffdf7', stroke: '#d6cbb9', 'stroke-width': 1.2, 'stroke-linejoin': 'round', d: 'M8 4h16v24l-2.700-1.800L18.700 28 16 26.200 13.300 28l-2.600-1.800L8 28Z' }],
+      ['path', { fill: 'none', stroke: '#b3a794', 'stroke-width': 1.6, 'stroke-linecap': 'round', d: 'M12 10h8M12 14h8M12 18h5' }],
+      ['path', { fill: 'none', stroke: '#d9480f', 'stroke-width': 2.2, 'stroke-linecap': 'round', d: 'M12 22.500h8' }]],
+    calculator: [
+      ['defs', {}, [grad('linearGradient', 'clBody', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#748ffc'], [1, '#2b3a9e']])]],
+      ['rect', { x: 7, y: 3, width: 18, height: 26, rx: 3.5, fill: 'url(#clBody)' }],
+      ['rect', { x: 10, y: 6, width: 12, height: 6, rx: 1.5, fill: '#d3f9d8' }],
+      ['path', { fill: 'none', stroke: '#edf2ff', 'stroke-width': 3, 'stroke-linecap': 'round', d: 'M11.500 16.500h.01M16 16.500h.01M11.500 21h.01M16 21h.01M11.500 25.500h.01M16 25.500h.01' }],
+      ['path', { fill: 'none', stroke: '#ffa94d', 'stroke-width': 3, 'stroke-linecap': 'round', d: 'M20.500 16.500h.01M20.500 21v4.500' }]],
+    party: [
+      ['defs', {}, [grad('linearGradient', 'ptCone', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#ffe066'], [1, '#f08c00']])]],
+      ['path', { fill: 'url(#ptCone)', d: 'M4 28l7-17 10 10Z' }],
+      ['path', { fill: 'none', stroke: '#e8590c', 'stroke-width': 1.6, opacity: 0.7, d: 'M8.500 17.500l6 6M6.500 22.500l3.500 3.500' }],
+      ['circle', { cx: 22, cy: 6, r: 1.8, fill: '#ff4d8d' }],
+      ['circle', { cx: 27, cy: 14, r: 1.5, fill: '#5c7cfa' }],
+      ['circle', { cx: 15, cy: 4.500, r: 1.4, fill: '#51cf66' }],
+      ['rect', { x: 24, y: 20, width: 3, height: 3, rx: 0.6, fill: '#ffd43b', transform: 'rotate(20 25.5 21.5)' }],
+      ['path', { fill: 'none', stroke: '#ff4d8d', 'stroke-width': 1.8, 'stroke-linecap': 'round', d: 'M17 12c1-2.500 3-3.500 5.500-3' }],
+      ['path', { fill: 'none', stroke: '#5c7cfa', 'stroke-width': 1.8, 'stroke-linecap': 'round', d: 'M20 15.500c2.500-.5 4.500.5 5.500 2.500' }]],
+    sun: [
+      ['defs', {}, [grad('radialGradient', 'snBody', { cx: 0.38, cy: 0.32, r: 0.8 }, [[0, '#fff9c4'], [0.6, '#ffc107'], [1, '#f08c00']])]],
+      ['path', { fill: 'none', stroke: '#ffb300', 'stroke-width': 2.8, 'stroke-linecap': 'round', d: 'M16 2v4M16 26v4M2 16h4M26 16h4M6.100 6.100l2.800 2.800M23.100 23.100l2.800 2.800M6.100 25.900l2.800-2.800M23.100 8.900l2.800-2.800' }],
+      ['circle', { cx: 16, cy: 16, r: 6.8, fill: 'url(#snBody)' }]],
+    moon: [
+      ['defs', {}, [grad('linearGradient', 'mnBody', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#fff3bf'], [1, '#f2a900']])]],
+      ['path', { fill: 'url(#mnBody)', d: 'M21 4a12 12 0 1 0 7.500 17.500A10 10 0 0 1 21 4Z' }],
+      ['path', { fill: '#fff3bf', d: 'M25 5' + SPARK }]],
+  };
+
+  /** Ícono a color listo para poner en la página. @param {string} name clave de UI_ICONS o PERSON_ICONS @param {string} [cls] clase extra @returns {SVGElement} */
+  function icon(name, cls) {
+    const svg = svgFrom(UI_ICONS[name] || PERSON_ICONS[name] || [], 32);
+    svg.setAttribute('class', 'ic' + (cls ? ' ' + cls : ''));
+    return svg;
+  }
+
+  /* ---------- movimiento ---------- */
+
+  const flash = new Map(); // id -> clase de animación para el próximo dibujado
+  const lastNums = {};
+  let lastPct = null;
+  const reduceMotion = function () { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; };
+  const nextFrame = function (fn) { requestAnimationFrame(function () { requestAnimationFrame(fn); }); };
+
+  /** Anima la salida de un elemento antes de quitarlo. @param {HTMLElement} el elemento @returns {Promise<void>} */
+  function leave(el) {
+    if (reduceMotion()) return Promise.resolve();
+    el.classList.add('leaving');
+    return new Promise(function (resolve) { setTimeout(resolve, 280); });
+  }
+
+  /** Número grande que cuenta hasta su valor. @param {string} key nombre del contador @param {number} value valor final @returns {HTMLElement} */
+  function counter(key, value) {
+    const el = h('strong', { class: 'big' }, fmt(value));
+    const from = lastNums[key] == null ? 0 : lastNums[key];
+    lastNums[key] = value;
+    if (from === value || reduceMotion()) return el;
+    const start = performance.now();
+    const step = function (now) {
+      const t = Math.min(1, (now - start) / 600);
+      el.textContent = fmt(from + (value - from) * (1 - Math.pow(1 - t, 3)));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return el;
+  }
+
+  /** Lluvia de confeti al completar el mercado. */
+  function confetti() {
+    if (reduceMotion()) return;
+    const box = h('div', { class: 'confetti', 'aria-hidden': 'true' });
+    const colors = ['#ff7a3d', '#ffd43b', '#ff4d8d', '#5c7cfa', '#51cf66', '#ffffff'];
+    for (let n = 0; n < 80; n++) {
+      const bit = h('i');
+      bit.style.left = Math.random() * 100 + '%';
+      bit.style.background = colors[n % colors.length];
+      bit.style.setProperty('--x', Math.round(Math.random() * 260 - 130) + 'px');
+      bit.style.setProperty('--r', Math.round(Math.random() * 1000 - 500) + 'deg');
+      bit.style.animationDuration = (1.7 + Math.random() * 1.5).toFixed(2) + 's';
+      bit.style.animationDelay = (Math.random() * 0.5).toFixed(2) + 's';
+      box.append(bit);
+    }
+    document.body.append(box);
+    setTimeout(function () { box.remove(); }, 4000);
+  }
+
   // Íconos de la barra inferior: trazo simple que toma el color del texto (sirve en claro y oscuro).
   const DOCK_ICONS = {
     list: [['path', { d: 'M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M11 6h10M11 12h10M11 18h10' }]],
@@ -579,8 +775,8 @@
       h('h2', null, '¿Quién eres?'),
       h('p', { class: 'hint' }, 'Lo que marques, agregues o cambies queda con tu cara.'),
       h('div', { class: 'chips' }, state.people.map(function (p) {
-        return h('button', { type: 'button', class: 'chip' + (p.id === me ? ' on' : ''), 'aria-pressed': String(p.id === me),
-          onclick: function () { me = p.id; localStorage.setItem(ME_KEY, me); render(); } }, avatar(p, 'sm'), p.name);
+        return h('button', { type: 'button', class: 'chip' + (p.id === me ? ' on' + (flash.has('who') ? ' just-picked' : '') : ''), 'aria-pressed': String(p.id === me),
+          onclick: function () { me = p.id; localStorage.setItem(ME_KEY, me); flash.set('who', 'just-picked'); render(); } }, avatar(p, 'sm'), p.name);
       })));
   }
 
@@ -588,21 +784,31 @@
     const buyer = byId(item.by);
     const editor = byId(item.mod);
     const check = h('input', { type: 'checkbox', checked: item.done, id: 'chk-' + item.id,
-      onchange: function () { item.done = check.checked; item.by = item.done ? me : null; commit(); } });
-    return h('li', { class: 'item' + (item.done ? ' done' : '') },
+      onchange: function () {
+        item.done = check.checked;
+        item.by = item.done ? me : null;
+        flash.set(item.id, item.done ? 'just-done' : 'just-undone');
+        const mates = state.items.filter(function (i) { return i.cat === item.cat; });
+        if (item.done && mates.every(function (i) { return i.done; })) flash.set('cat:' + item.cat, 'pop');
+        commit();
+        if (item.done && state.items.every(function (i) { return i.done; })) confetti();
+      } });
+    const row = h('li', { class: 'item' + (item.done ? ' done' : '') + (flash.has(item.id) ? ' ' + flash.get(item.id) : '') },
       check,
       h('label', { for: 'chk-' + item.id },
         h('span', { class: 'iname' }, item.name,
           editor && h('span', { class: 'dot c' + editor.c, title: 'Agregado o cambiado por ' + editor.name })),
         h('span', { class: 'iqty' }, item.qty,
-          editor && h('span', { class: 'modby' }, (item.qty ? ' · ' : '') + '✏️ ' + editor.name))),
+          editor && h('span', { class: 'modby' }, (item.qty ? ' · ' : ''), icon('pencil', 'tiny'), ' ' + editor.name))),
       item.done && buyer && avatar(buyer, 'sm'),
-      h('button', { type: 'button', class: 'icon', title: 'Editar', 'aria-label': 'Editar ' + item.name, onclick: function () { editItem(item); } }, '✏️'),
+      h('button', { type: 'button', class: 'icon', title: 'Editar', 'aria-label': 'Editar ' + item.name, onclick: function () { editItem(item); } }, icon('pencil')),
       h('button', { type: 'button', class: 'icon', title: 'Quitar', 'aria-label': 'Quitar ' + item.name, onclick: async function () {
         if (!await ask('¿Quitar "' + item.name + '" de la lista?')) return;
+        await leave(row);
         state.items = state.items.filter(function (i) { return i !== item; });
         commit();
-      } }, '✕'));
+      } }, icon('x')));
+    return row;
   }
 
   function editItem(item) {
@@ -624,6 +830,7 @@
     item.name = newName;
     item.qty = newQty;
     item.mod = me;
+    flash.set(item.id, 'just-edited');
     commit();
   }
 
@@ -649,9 +856,11 @@
       ev.preventDefault();
       const n = cleanText(name.value);
       if (!n) { name.focus(); return; }
-      state.items.push({ id: uid(), cat: cat.id, name: n, qty: cleanText(qty.value, 40), done: false, by: null, mod: me, o: Date.now() });
+      const id = uid();
+      flash.set(id, 'just-added');
+      state.items.push({ id: id, cat: cat.id, name: n, qty: cleanText(qty.value, 40), done: false, by: null, mod: me, o: Date.now() });
       commit();
-    } }, name, qty, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar' }, '+'));
+    } }, name, qty, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar' }, icon('plus')));
   }
 
   function renderLista() {
@@ -659,13 +868,15 @@
     const done = state.items.filter(function (i) { return i.done; }).length;
     const pct = total ? Math.round((done / total) * 100) : 0;
     const ring = h('div', { class: 'ring', role: 'img', 'aria-label': pct + '% comprado' }, h('span', null, pct + '%'));
-    ring.style.setProperty('--p', String(pct));
+    ring.style.setProperty('--p', String(lastPct == null ? 0 : lastPct));
+    nextFrame(function () { ring.style.setProperty('--p', String(pct)); });
+    lastPct = pct;
     const out = [whoRow(),
       h('section', { class: 'card progress' },
         h('div', { class: 'ringrow' },
           ring,
           h('div', null,
-            h('strong', { class: 'ringtitle' }, done === total && total ? '¡Mercado completo! 🎉' : done + ' de ' + total + ' listos'),
+            h('strong', { class: 'ringtitle' }, done === total && total ? [icon('party'), ' ¡Mercado completo!'] : done + ' de ' + total + ' listos'),
             h('label', { class: 'switch' },
               h('input', { type: 'checkbox', checked: onlyPending, onchange: function (ev) { onlyPending = ev.target.checked; render(); } }),
               'Mostrar solo lo que falta'))),
@@ -677,8 +888,8 @@
       const catDone = all.filter(function (i) { return i.done; }).length;
       if (onlyPending && !shown.length && all.length) return;
       out.push(h('section', { class: 'card cat' },
-        h('h2', null, h('span', { 'aria-hidden': 'true' }, cat.emoji + ' '), cat.name,
-          h('span', { class: 'count' + (all.length && catDone === all.length ? ' full' : '') }, catDone + '/' + all.length)),
+        h('h2', null, icon(cat.icon, 'cat-ic'), cat.name,
+          h('span', { class: 'count' + (all.length && catDone === all.length ? ' full' : '') + (flash.has('cat:' + cat.id) ? ' pop' : '') }, catDone + '/' + all.length)),
         h('ul', null, shown.map(itemRow)),
         addItemForm(cat)));
     });
@@ -697,9 +908,9 @@
         $('photoBig').src = url; $('photoDialog').showModal();
       } }, h('img', { src: url, alt: '' }));
     } else {
-      thumb = h('div', { class: 'thumb empty', title: bill.hasPhoto ? 'La foto está en el teléfono de quien la subió' : 'Sin foto' }, bill.hasPhoto ? '📷' : '🧾');
+      thumb = h('div', { class: 'thumb empty', title: bill.hasPhoto ? 'La foto está en el teléfono de quien la subió' : 'Sin foto' }, icon(bill.hasPhoto ? 'camera' : 'receipt'));
     }
-    return h('article', { class: 'card bill' },
+    const card = h('article', { class: 'card bill' + (flash.has(bill.id) ? ' ' + flash.get(bill.id) : '') },
       thumb,
       h('div', { class: 'body' },
         h('div', { class: 'row' }, h('strong', null, bill.desc), h('strong', { class: 'amount' }, fmt(bill.amount))),
@@ -711,10 +922,12 @@
             h('button', { type: 'button', class: 'link', onclick: function () { openBillDialog(bill); } }, 'Editar'),
             h('button', { type: 'button', class: 'link danger', onclick: async function () {
               if (!await ask('¿Borrar la factura "' + bill.desc + '"? No se puede deshacer.')) return;
+              await leave(card);
               state.bills = state.bills.filter(function (b) { return b !== bill; });
               deletePhoto('b:' + bill.id);
               commit();
             } }, 'Borrar')))));
+    return card;
   }
 
   function renderFacturas() {
@@ -723,8 +936,8 @@
     return [
       h('section', { class: 'card hero' },
         h('span', { class: 'hint' }, 'Total en facturas'),
-        h('strong', { class: 'big' }, fmt(total)),
-        h('button', { type: 'button', class: 'primary wide', onclick: function () { openBillDialog(null); } }, '＋ Nueva factura')),
+        counter('facturas', total),
+        h('button', { type: 'button', class: 'primary wide', onclick: function () { openBillDialog(null); } }, icon('plus'), 'Nueva factura')),
       bills.length ? bills.map(billCard)
         : h('p', { class: 'empty-note' }, 'Todavía no hay facturas. Cuando alguien pague algo, que le tome foto al recibo y la suba aquí.'),
     ];
@@ -761,7 +974,7 @@
     if (!(amount > 0 && amount <= MAX_AMOUNT)) { err.textContent = 'Escribe el valor total en pesos, solo números.'; return; }
     if (!byId(payer)) { err.textContent = 'Elige quién pagó.'; return; }
     if (!participants.length) { err.textContent = 'Elige al menos una persona para dividir.'; return; }
-    const bill = editingBill || { id: uid(), date: Date.now(), hasPhoto: false };
+    const bill = editingBill || { id: uid(), date: Date.now(), hasPhoto: false, ph: 0 };
     const file = $('billPhoto').files[0];
     if (file) {
       try {
@@ -774,6 +987,7 @@
     }
     bill.desc = desc; bill.amount = amount; bill.payer = payer; bill.participants = participants;
     if (!editingBill) state.bills.push(bill);
+    flash.set(bill.id, editingBill ? 'just-edited' : 'just-added');
     $('billDialog').close();
     commit();
     toast('Factura guardada');
@@ -783,13 +997,13 @@
 
   function summaryText(balances, transfers) {
     const total = state.bills.reduce(function (s, b) { return s + b.amount; }, 0);
-    const lines = ['🔥 Mercado del Parche — cuentas', 'Total: ' + fmt(total), ''];
+    const lines = ['Mercado del Parche — cuentas', 'Total: ' + fmt(total), ''];
     state.people.forEach(function (p) {
       const b = balances[p.id];
       lines.push(p.name + ': pagó ' + fmt(b.paid) + ', le toca ' + fmt(b.owed));
     });
-    lines.push('', transfers.length ? 'Para quedar a paz y salvo:' : 'Todos a paz y salvo ✅');
-    transfers.forEach(function (t) { lines.push('• ' + byId(t.from).name + ' → ' + byId(t.to).name + ': ' + fmt(t.amount)); });
+    lines.push('', transfers.length ? 'Para quedar a paz y salvo:' : 'Todos a paz y salvo');
+    transfers.forEach(function (t) { lines.push('- ' + byId(t.from).name + ' → ' + byId(t.to).name + ': ' + fmt(t.amount)); });
     return lines.join('\n');
   }
 
@@ -805,7 +1019,7 @@
 
   function formulasCard(balances) {
     return h('details', { class: 'card formulas' },
-      h('summary', null, '🧮 Las fórmulas (todo a la vista)'),
+      h('summary', null, icon('calculator'), ' Las fórmulas (todo a la vista)'),
       h('ol', null,
         h('li', null, h('code', null, 'parte de una factura = valor ÷ nº de personas que participan')),
         h('li', null, h('code', null, 'pagó = suma de las facturas que pagó la persona')),
@@ -840,7 +1054,9 @@
       const b = balances[p.id];
       const rounded = Math.round(b.balance);
       const bar = h('span', { class: 'bar ' + (rounded >= 0 ? 'pos' : 'neg') });
-      bar.style.width = Math.round((Math.abs(b.balance) / maxAbs) * 100) + '%';
+      const width = Math.round((Math.abs(b.balance) / maxAbs) * 100) + '%';
+      if (reduceMotion()) bar.style.width = width;
+      else { bar.style.width = '0%'; nextFrame(function () { bar.style.width = width; }); }
       return h('li', { class: 'bal' },
         avatar(p),
         h('div', { class: 'body' },
@@ -854,7 +1070,7 @@
     return [
       h('section', { class: 'card hero' },
         h('span', { class: 'hint' }, 'Gastado entre todos'),
-        h('strong', { class: 'big' }, fmt(total)),
+        counter('cuentas', total),
         h('span', { class: 'hint' }, state.bills.length + ' factura(s) · ' + state.people.length + ' personas')),
       h('section', { class: 'card' }, h('h2', null, 'Balances'), h('ul', { class: 'plain' }, rows)),
       h('section', { class: 'card' },
@@ -862,16 +1078,18 @@
         transfers.length ? h('ul', { class: 'plain' }, transfers.map(function (t) {
           const from = byId(t.from);
           const to = byId(t.to);
-          return h('li', { class: 'transfer' },
+          const row = h('li', { class: 'transfer' },
             avatar(from, 'sm'), h('span', { class: 'arrow' }, from.name + ' → ' + to.name), avatar(to, 'sm'),
             h('strong', null, fmt(t.amount)),
-            h('button', { type: 'button', class: 'ghost small', onclick: function () {
+            h('button', { type: 'button', class: 'ghost small', onclick: async function () {
+              await leave(row);
               state.transfers.push({ id: uid(), from: t.from, to: t.to, amount: t.amount, o: Date.now() });
               commit();
               toast('Pago registrado');
-            } }, '✓ Ya pagó'));
-        })) : h('p', { class: 'empty-note' }, state.bills.length ? 'Nadie le debe a nadie ✅' : 'Agrega facturas para ver quién le debe a quién.'),
-        h('button', { type: 'button', class: 'primary wide', onclick: function () { shareText(summaryText(balances, transfers)); } }, 'Compartir resumen')),
+            } }, icon('check', 'tiny'), 'Ya pagó'));
+          return row;
+        })) : h('p', { class: 'empty-note' }, state.bills.length ? 'Nadie le debe a nadie' : 'Agrega facturas para ver quién le debe a quién.'),
+        h('button', { type: 'button', class: 'primary wide', onclick: function () { shareText(summaryText(balances, transfers)); } }, icon('share'), 'Compartir resumen')),
       state.transfers.length ? h('section', { class: 'card' },
         h('h2', null, 'Pagos ya hechos'),
         h('ul', { class: 'plain' }, state.transfers.map(function (t) {
@@ -898,7 +1116,7 @@
       if (!file.files[0]) return;
       try { p.ph = await savePhoto('p:' + p.id, await shrinkImage(file.files[0], 256)); commit(); } catch (e) { toast(e.message); }
     } });
-    return h('li', { class: 'person' },
+    return h('li', { class: 'person' + (flash.has(p.id) ? ' ' + flash.get(p.id) : '') },
       h('button', { type: 'button', class: 'avatar-btn', title: 'Cambiar foto', 'aria-label': 'Cambiar foto de ' + p.name,
         onclick: function () { file.click(); } }, avatar(p)),
       file,
@@ -919,7 +1137,7 @@
         deletePhoto('p:' + p.id);
         if (me === p.id) me = state.people[0].id;
         commit();
-      } }, '✕'));
+      } }, icon('x')));
   }
 
   /** Comprime el estado para el enlace. @param {object} obj estado @returns {Promise<string>} base64url */
@@ -994,7 +1212,7 @@
         h('h2', null, 'Compartir con el grupo'),
         h('p', { class: 'hint' }, 'La lista vive en cada teléfono. Para que todos vean lo mismo, comparte el enlace después de hacer cambios; ' +
           'quien lo abra recibe tu versión. Las fotos no viajan en el enlace.'),
-        h('button', { type: 'button', class: 'primary wide', onclick: shareLink }, '🔗 Compartir enlace con mi versión'),
+        h('button', { type: 'button', class: 'primary wide', onclick: shareLink }, icon('link'), 'Compartir enlace con mi versión'),
         fileButtons);
     }
     if (!room) {
@@ -1009,7 +1227,7 @@
       h('h2', null, 'Lista en vivo', h('span', { class: 'badge inline ' + liveStatus }, STATUS_TEXT[liveStatus])),
       h('p', { class: 'hint' }, 'Los cambios se guardan y aparecen solos en todos los teléfonos. Sin señal puedes seguir marcando: se envían al volver la conexión. ' +
         'Cualquiera que tenga el enlace puede ver y cambiar la lista, así que compártelo solo en el grupo.'),
-      h('button', { type: 'button', class: 'primary wide', onclick: shareLive }, '🔗 Compartir enlace de la lista en vivo'),
+      h('button', { type: 'button', class: 'primary wide', onclick: shareLive }, icon('link'), 'Compartir enlace de la lista en vivo'),
       room !== DEFAULT_ROOM && h('div', { class: 'row gap' },
         h('button', { type: 'button', class: 'ghost danger', onclick: async function () {
           if (await ask('¿Salir de la lista en vivo? Este teléfono conserva una copia, pero deja de recibir y enviar cambios.')) leaveRoom();
@@ -1042,9 +1260,11 @@
           const n = cleanText(newName.value, 24);
           if (!n) { newName.focus(); return; }
           if (state.people.length >= 30) { toast('Máximo 30 personas'); return; }
-          state.people.push({ id: uid(), name: n, icon: 'smile', c: state.people.length % COLORS, o: Date.now(), ph: 0 });
+          const pid = uid();
+          flash.set(pid, 'just-added');
+          state.people.push({ id: pid, name: n, icon: 'smile', c: state.people.length % COLORS, o: Date.now(), ph: 0 });
           commit();
-        } }, newName, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar persona' }, '+'))),
+        } }, newName, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar persona' }, icon('plus')))),
       shareCard(importFile),
       h('section', { class: 'card' },
         h('h2', null, 'Empezar de cero'),
@@ -1071,6 +1291,8 @@
     document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
     const left = state.items.filter(function (i) { return !i.done; }).length;
     $('subtitle').textContent = left ? 'Faltan ' + left + ' cosas por comprar' : 'Todo comprado. ¡A prender el asador!';
+    document.querySelector('.tabs').style.setProperty('--i', String(TAB_ORDER.indexOf(tab)));
+    flash.clear();
   }
 
   /** Aplica el tema guardado, o el del sistema si no se ha elegido. @param {boolean} toggle true para cambiar al otro tema */
@@ -1083,11 +1305,12 @@
       localStorage.setItem(THEME_KEY, theme);
     }
     document.documentElement.dataset.theme = theme;
-    $('themeBtn').textContent = theme === 'dark' ? '☀️' : '🌙';
+    $('themeBtn').replaceChildren(icon(theme === 'dark' ? 'sun' : 'moon'));
     $('themeBtn').title = theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
   }
 
   async function init() {
+    document.querySelectorAll('[data-uicon]').forEach(function (el) { el.replaceChildren(icon(el.dataset.uicon)); });
     document.querySelectorAll('[data-icon]').forEach(function (el) { el.replaceChildren(svgFrom(DOCK_ICONS[el.dataset.icon], 24)); });
     applyTheme(false);
     $('themeBtn').addEventListener('click', function () { applyTheme(true); });
