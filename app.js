@@ -944,14 +944,39 @@
     ];
   }
 
+  const OTHER = '__otro';
+  let previewUrl = null;
+
+  /** Muestra en el selector de foto la imagen elegida, la que ya tenía la factura, o el estado vacío. */
+  function refreshPhotoPicker() {
+    const file = $('billPhoto').files[0];
+    const existing = editingBill && editingBill.hasPhoto ? photoUrls.get('b:' + editingBill.id) : null;
+    if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+    if (file) previewUrl = URL.createObjectURL(file);
+    const src = previewUrl || existing;
+    $('billPreview').hidden = !src;
+    if (src) $('billPreview').src = src; else $('billPreview').removeAttribute('src');
+    $('billDrop').classList.toggle('has-photo', !!src);
+    $('billDropTitle').textContent = file ? 'Foto lista' : src ? 'Cambiar foto' : 'Agregar foto';
+    $('billPhotoNote').textContent = file ? cleanText(file.name, 40) : src ? 'Toca para elegir otra' : 'Toma una foto o elige una imagen';
+    $('billPhotoClear').hidden = !file;
+  }
+
   function openBillDialog(bill) {
     editingBill = bill;
     $('billTitle').textContent = bill ? 'Editar factura' : 'Nueva factura';
-    $('billDesc').value = bill ? bill.desc : '';
+    const names = ['Todo el mercado'].concat(CATS.filter(function (c) { return c.id !== 'otro'; }).map(function (c) { return c.name; }));
+    const known = !!bill && names.indexOf(bill.desc) >= 0;
+    const cat = $('billCat');
+    cat.replaceChildren.apply(cat, [h('option', { value: '', disabled: true, selected: !bill }, 'Elige una opción')]
+      .concat(names.map(function (n) { return h('option', { value: n, selected: !!bill && bill.desc === n }, n); }))
+      .concat([h('option', { value: OTHER, selected: !!bill && !known }, 'Otra cosa (escribir)…')]));
+    $('billDesc').value = bill && !known ? bill.desc : '';
+    $('billDesc').hidden = !(bill && !known);
     $('billAmount').value = bill ? bill.amount.toLocaleString('en-US') : '';
     $('billPhoto').value = '';
     $('billError').textContent = '';
-    $('billPhotoNote').textContent = bill && bill.hasPhoto ? 'Ya tiene foto. Elige otra solo si quieres cambiarla.' : 'Se guarda reducida en este teléfono.';
+    refreshPhotoPicker();
     const payer = $('billPayer');
     payer.replaceChildren.apply(payer, state.people.map(function (p) {
       return h('option', { value: p.id, selected: p.id === (bill ? bill.payer : me) }, p.name);
@@ -967,11 +992,11 @@
   async function submitBill(ev) {
     ev.preventDefault();
     const err = $('billError');
-    const desc = cleanText($('billDesc').value, 60);
+    const desc = $('billCat').value === OTHER ? cleanText($('billDesc').value, 60) : cleanText($('billCat').value, 60);
     const amount = Number($('billAmount').value.replace(/\D/g, ''));
     const payer = $('billPayer').value;
     const participants = Array.from($('billParticipants').querySelectorAll('input:checked')).map(function (i) { return i.value; });
-    if (!desc) { err.textContent = 'Escribe qué se compró.'; return; }
+    if (!desc) { err.textContent = $('billCat').value === OTHER ? 'Escribe qué se compró.' : 'Elige qué se compró.'; return; }
     if (!(amount > 0 && amount <= MAX_AMOUNT)) { err.textContent = 'Escribe el valor total en pesos, solo números.'; return; }
     if (!byId(payer)) { err.textContent = 'Elige quién pagó.'; return; }
     if (!participants.length) { err.textContent = 'Elige al menos una persona para dividir.'; return; }
@@ -1322,14 +1347,27 @@
         const forward = TAB_ORDER.indexOf(b.dataset.tab) > TAB_ORDER.indexOf(tab);
         tab = b.dataset.tab;
         render();
-        window.scrollTo(0, 0);
+        $('scroller').scrollTo(0, 0);
         const view = $('view'); // reinicia la animación de entrada
         view.classList.remove('slide-left', 'slide-right');
         void view.offsetWidth;
         view.classList.add(forward ? 'slide-left' : 'slide-right');
       });
     });
+    // El alto real del encabezado define dónde empieza el contenido (cambia si el subtítulo ocupa dos líneas).
+    const topBar = document.querySelector('.top');
+    const setTopHeight = function () { document.documentElement.style.setProperty('--top-h', topBar.offsetHeight + 'px'); };
+    setTopHeight();
+    if (window.ResizeObserver) new ResizeObserver(setTopHeight).observe(topBar);
     $('billForm').addEventListener('submit', submitBill);
+    $('billCat').addEventListener('change', function () {
+      const other = $('billCat').value === OTHER;
+      $('billError').textContent = '';
+      $('billDesc').hidden = !other;
+      if (other) $('billDesc').focus();
+    });
+    $('billPhoto').addEventListener('change', refreshPhotoPicker);
+    $('billPhotoClear').addEventListener('click', function () { $('billPhoto').value = ''; refreshPhotoPicker(); });
     $('billCancel').addEventListener('click', function () { $('billDialog').close(); });
     $('itemForm').addEventListener('submit', submitItem);
     $('itemCancel').addEventListener('click', function () { $('itemDialog').close(); });
