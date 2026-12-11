@@ -522,3 +522,7 @@ body { position: fixed; inset: 0; padding: 0; }
   .badge { padding: 4px 9px; font-size: 11px; }
   .theme { width: 38px; height: 38px; }
 }
+
+/* sin el recuadro azul que el navegador del celular pinta al tocar */
+* { -webkit-tap-highlight-color: transparent; }
+button, .chip, .tabs, label, summary { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
