@@ -83,7 +83,7 @@
         items.push({ id: 'i' + items.length, cat: cat, name: it[0], qty: it[1], done: false, by: null, mod: null, o: items.length });
       });
     });
-    return { v: 1, people: people, items: items, bills: [], transfers: [] };
+    return { v: 1, people: people, items: items, bills: [], transfers: [], meals: seedMeals(), menuSeeded: true };
   }
 
   /** Recorta y limpia un texto de entrada. @param {*} s valor @param {number} [max] largo máximo @returns {string} */
@@ -124,7 +124,17 @@
     const transfers = (Array.isArray(raw.transfers) ? raw.transfers : []).slice(0, 500).filter(function (t) {
       return t && okId(t.id) && person(t.from) && person(t.to) && t.from !== t.to && amount(t.amount);
     }).map(function (t, idx) { return { id: t.id, from: t.from, to: t.to, amount: amount(t.amount), o: order(t.o, idx) }; });
-    return { v: 1, people: people, items: items, bills: bills, transfers: transfers };
+    // Menú: si estos datos son de antes de que el menú fuera editable, se carga el menú original.
+    const itemIds = new Set(items.map(function (i) { return i.id; }));
+    const rawMeals = raw.menuSeeded === true ? (Array.isArray(raw.meals) ? raw.meals : []) : seedMeals();
+    const meals = rawMeals.slice(0, 120).filter(function (m) {
+      return m && okId(m.id) && /^\d{4}-\d{2}-\d{2}$/.test(String(m.date)) && Object.prototype.hasOwnProperty.call(MEALS, m.k);
+    }).map(function (m) {
+      return { id: m.id, date: m.date, k: m.k, pax: Math.min(50, Math.max(1, Math.round(Number(m.pax)) || 1)),
+        title: cleanText(m.title, 60) || 'Sin nombre', out: m.out === 'rest' || m.out === 'dom' ? m.out : '',
+        items: Array.from(new Set((Array.isArray(m.items) ? m.items : []).filter(function (id) { return itemIds.has(id); }))).slice(0, 40) };
+    });
+    return { v: 1, people: people, items: items, bills: bills, transfers: transfers, meals: meals, menuSeeded: true };
   }
 
   function load() {
@@ -275,13 +285,15 @@
 
   /** Estado -> árbol por entidad, como se guarda en la sala. @param {object} st estado @returns {object} árbol */
   function toTree(st) {
-    const tree = { people: {}, items: {}, bills: {}, transfers: {} };
+    const tree = { people: {}, items: {}, bills: {}, transfers: {}, meals: {}, cfg: {} };
     st.people.forEach(function (p) { tree.people[p.id] = { name: p.name, icon: p.icon, c: p.c, o: p.o, ph: p.ph }; });
     st.items.forEach(function (i) { tree.items[i.id] = { cat: i.cat, name: i.name, qty: i.qty, done: i.done, by: i.by, mod: i.mod, o: i.o }; });
     st.bills.forEach(function (b) {
       tree.bills[b.id] = { desc: b.desc, amount: b.amount, payer: b.payer, participants: b.participants, date: b.date, hasPhoto: b.hasPhoto, ph: b.ph };
     });
     st.transfers.forEach(function (t) { tree.transfers[t.id] = { from: t.from, to: t.to, amount: t.amount, o: t.o }; });
+    st.meals.forEach(function (m) { tree.meals[m.id] = { date: m.date, k: m.k, pax: m.pax, title: m.title, out: m.out, items: m.items }; });
+    if (st.menuSeeded) tree.cfg.menu = { v: 1 }; // marca que la sala ya tiene menú (aunque esté vacío)
     return tree;
   }
 
@@ -296,7 +308,12 @@
       if (b.participants && !Array.isArray(b.participants)) b.participants = Object.values(b.participants);
       return b;
     });
-    return sanitizeState({ people: list(tree.people, 'o'), items: list(tree.items, 'o'), bills: bills, transfers: list(tree.transfers, 'o') });
+    const meals = list(tree.meals, 'pax').map(function (m) {
+      if (m.items && !Array.isArray(m.items)) m.items = Object.values(m.items);
+      return m;
+    });
+    return sanitizeState({ people: list(tree.people, 'o'), items: list(tree.items, 'o'), bills: bills, transfers: list(tree.transfers, 'o'),
+      meals: meals, menuSeeded: !!(tree.cfg && tree.cfg.menu) });
   }
 
   /** Envía a la sala solo las entidades que cambiaron desde el último envío. */
@@ -322,8 +339,9 @@
     let incoming;
     try { incoming = fromTree(tree); } catch (e) { return; }
     joining = false;
+    const needsMenu = !(tree.cfg && tree.cfg.menu); // sala de antes del menú editable
     const incomingFlat = Sync.flatten(toTree(incoming));
-    if (!keepTicks && JSON.stringify(incomingFlat) === JSON.stringify(Sync.flatten(toTree(state)))) {
+    if (!needsMenu && !keepTicks && JSON.stringify(incomingFlat) === JSON.stringify(Sync.flatten(toTree(state)))) {
       syncedFlat = incomingFlat; // eco de un cambio propio: no hay nada que redibujar
       fetchMissingPhotos();
       return;
@@ -335,12 +353,22 @@
         if (!(i.id in before)) flash.set(i.id, 'just-added');
         else if (before[i.id] !== i.done) flash.set(i.id, i.done ? 'just-done' : 'just-undone');
       });
+      const oldMeals = {};
+      state.meals.forEach(function (m) { oldMeals[m.id] = JSON.stringify(m); });
+      incoming.meals.forEach(function (m) {
+        if (!(m.id in oldMeals)) flash.set(m.id, 'just-added');
+        else if (oldMeals[m.id] !== JSON.stringify(m)) flash.set(m.id, 'just-edited');
+      });
       const knownBills = new Set(state.bills.map(function (b) { return b.id; }));
       incoming.bills.forEach(function (b) { if (!knownBills.has(b.id)) flash.set(b.id, 'just-added'); });
     }
     state = incoming;
     if (!byId(me)) me = state.people[0].id;
     syncedFlat = Sync.flatten(toTree(state));
+    if (needsMenu) {
+      Object.keys(syncedFlat).forEach(function (k) { if (k.indexOf('meals/') === 0 || k.indexOf('cfg/') === 0) delete syncedFlat[k]; });
+      pushDiff();
+    }
     if (keepTicks) { // primera vez en la sala fija: conserva lo que este teléfono ya había marcado
       keepTicks.forEach(function (tick) {
         const item = state.items.find(function (i) { return i.id === tick.id; });
@@ -923,27 +951,41 @@
 
   const TRIP_TZ = 'America/Bogota'; // todas las fechas y horas del menú se leen en hora de Colombia
   const MEALS = { des: { name: 'Desayuno', icon: 'sunrise', order: 0 }, alm: { name: 'Almuerzo', icon: 'sun', order: 1 }, com: { name: 'Comida', icon: 'moon', order: 2 } };
-  const BREAKFAST = [['Huevos', 'i7'], ['Jamón', 'i6'], ['Milo', 'i15'], ['Leche', 'i8'], ['Arepas', 'i11']];
-  // Cada ingrediente es [nombre, id del producto en la lista] para mostrar si ya se compró.
-  const MENU = [
-    { date: '2026-12-18', meals: [
-      { k: 'com', pax: 4, title: 'Spaghetti a la boloñesa', items: [['Pasta spaghetti', 'i16'], ['Salsa boloñesa de tarro', 'i17']] }] },
-    { date: '2026-12-19', meals: [
-      { k: 'des', pax: 4, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST },
-      { k: 'alm', pax: 5, title: 'Hamburguesas', items: [['Carne de hamburguesa', 'i5'], ['Pan de hamburguesa', 'i13'], ['Queso en lonchas', 'i10'], ['Lechuga', 'i24'], ['Tomate', 'i23'], ['Cebolla roja', 'i21']] },
-      { k: 'com', pax: 6, title: 'Asado de punta de anca', items: [['Punta de anca', 'i0'], ['Chorizo', 'i2'], ['Queso para asar', 'i9']] }] },
-    { date: '2026-12-20', meals: [
-      { k: 'des', pax: 6, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST },
-      { k: 'alm', pax: 6, title: 'Tacos de camarón', items: [['Camarones', 'i4'], ['Diente de ajo', 'i22'], ['Tortillas', 'i14'], ['Aguacate hass maduro', 'i19'], ['Cebolla roja', 'i21'], ['Ajo en polvo', 'i18']] },
-      { k: 'com', pax: 6, title: 'Asado de costillas', items: [['Costillas', 'i1'], ['Morcilla', 'i3'], ['Chorizo', 'i2'], ['Arepas con queso', 'i12']] }] },
-    { date: '2026-12-21', meals: [
-      { k: 'des', pax: 5, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST },
-      { k: 'alm', pax: 5, title: 'Alejandría Restaurante', out: ['plate', 'Restaurante'] },
-      { k: 'com', pax: 4, title: 'Nutria Domis', out: ['bag', 'Domicilio'] }] },
-    { date: '2026-12-22', meals: [
-      { k: 'des', pax: 4, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST }] },
+  const OUT = { rest: ['plate', 'Restaurante'], dom: ['bag', 'Domicilio'] };
+  const BREAKFAST = ['i7', 'i6', 'i15', 'i8', 'i11'];
+  // Menú original: [fecha, comida, personas, plato, ids de productos de la lista | 'rest' | 'dom'].
+  const SEED_MENU = [
+    ['2026-12-18', 'com', 4, 'Spaghetti a la boloñesa', ['i16', 'i17']],
+    ['2026-12-19', 'des', 4, 'Huevos con jamón, Milo y arepas', BREAKFAST],
+    ['2026-12-19', 'alm', 5, 'Hamburguesas', ['i5', 'i13', 'i10', 'i24', 'i23', 'i21']],
+    ['2026-12-19', 'com', 6, 'Asado de punta de anca', ['i0', 'i2', 'i9']],
+    ['2026-12-20', 'des', 6, 'Huevos con jamón, Milo y arepas', BREAKFAST],
+    ['2026-12-20', 'alm', 6, 'Tacos de camarón', ['i4', 'i22', 'i14', 'i19', 'i21', 'i18']],
+    ['2026-12-20', 'com', 6, 'Asado de costillas', ['i1', 'i3', 'i2', 'i12']],
+    ['2026-12-21', 'des', 5, 'Huevos con jamón, Milo y arepas', BREAKFAST],
+    ['2026-12-21', 'alm', 5, 'Alejandría Restaurante', 'rest'],
+    ['2026-12-21', 'com', 4, 'Nutria Domis', 'dom'],
+    ['2026-12-22', 'des', 4, 'Huevos con jamón, Milo y arepas', BREAKFAST],
   ];
   let menuDay = null; // día elegido en la tira; null = el que toque según la fecha
+  let editingMeal = null;
+
+  /** Menú original como comidas editables. @returns {object[]} comidas */
+  function seedMeals() {
+    return SEED_MENU.map(function (m, i) {
+      const out = typeof m[4] === 'string' ? m[4] : '';
+      return { id: 'm' + i, date: m[0], k: m[1], pax: m[2], title: m[3], out: out, items: out ? [] : m[4].slice() };
+    });
+  }
+
+  /** Comidas agrupadas por día, en orden. @returns {{date:string, meals:object[]}[]} */
+  function menuDays() {
+    const byDate = {};
+    state.meals.forEach(function (m) { (byDate[m.date] = byDate[m.date] || []).push(m); });
+    return Object.keys(byDate).sort().map(function (date) {
+      return { date: date, meals: byDate[date].sort(function (x, y) { return MEALS[x.k].order - MEALS[y.k].order; }) };
+    });
+  }
 
   /** Fecha y hora actuales en Colombia. @returns {{date:string, hour:number, clock:string}} date como AAAA-MM-DD */
   function bogotaNow() {
@@ -961,18 +1003,19 @@
   const slotNow = function (hour) { return hour < 11 ? 0 : hour < 16 ? 1 : 2; }; // desayuno, almuerzo, comida
 
   /** Estado de una comida frente al momento actual. @returns {'past'|'now'|'next'} */
-  function mealStatus(day, meal, now) {
-    if (day.date < now.date) return 'past';
-    if (day.date > now.date) return 'next';
+  function mealStatus(meal, now) {
+    if (meal.date < now.date) return 'past';
+    if (meal.date > now.date) return 'next';
     const slot = slotNow(now.hour);
     return MEALS[meal.k].order < slot ? 'past' : MEALS[meal.k].order === slot ? 'now' : 'next';
   }
 
-  function mealRow(day, meal, now, upNext) {
+  function mealRow(meal, now, upNext) {
     const info = MEALS[meal.k];
-    const status = mealStatus(day, meal, now);
-    const bought = (meal.items || []).filter(function (it) { const item = state.items.find(function (i) { return i.id === it[1]; }); return item && item.done; }).length;
-    return h('li', { class: 'meal ' + status },
+    const status = mealStatus(meal, now);
+    const items = meal.items.map(function (id) { return state.items.find(function (i) { return i.id === id; }); }).filter(Boolean);
+    const bought = items.filter(function (i) { return i.done; }).length;
+    return h('li', { class: 'meal ' + status + (flash.has(meal.id) ? ' ' + flash.get(meal.id) : '') },
       h('span', { class: 'meal-node' }, icon(info.icon)),
       h('div', { class: 'meal-body' },
         h('div', { class: 'row' },
@@ -980,45 +1023,60 @@
             status === 'now' && h('span', { class: 'tag now' }, 'Ahora'),
             upNext && h('span', { class: 'tag' }, 'Sigue'),
             status === 'past' && h('span', { class: 'tag done' }, 'Listo')),
-          h('span', { class: 'pax', title: meal.pax + ' personas' }, icon('pax', 'tiny'), meal.pax)),
+          h('span', { class: 'meal-tools' },
+            h('span', { class: 'pax', title: meal.pax + ' personas' }, icon('pax', 'tiny'), meal.pax),
+            h('button', { type: 'button', class: 'icon', title: 'Editar', 'aria-label': 'Editar ' + info.name.toLowerCase() + ': ' + meal.title,
+              onclick: function () { openMealDialog(meal, meal.date); } }, icon('pencil')))),
         h('strong', { class: 'meal-title' }, meal.title),
-        meal.out ? h('div', { class: 'ings' }, h('span', { class: 'ing out' }, icon(meal.out[0], 'tiny'), meal.out[1]))
-          : h('div', { class: 'ings' }, meal.items.map(function (it) {
-            const item = state.items.find(function (i) { return i.id === it[1]; });
-            const ok = !!item && item.done;
-            return h('span', { class: 'ing' + (ok ? ' ok' : ''), title: ok ? 'Ya se compró' : 'Falta comprarlo' }, ok && icon('check', 'tiny'), it[0]);
-          })),
-        meal.items && h('span', { class: 'hint' }, bought === meal.items.length ? 'Todo comprado para esta comida' : bought + ' de ' + meal.items.length + ' ingredientes comprados')));
+        meal.out ? h('div', { class: 'ings' }, h('span', { class: 'ing out' }, icon(OUT[meal.out][0], 'tiny'), OUT[meal.out][1]))
+          : items.length ? h('div', { class: 'ings' }, items.map(function (item) {
+            return h('span', { class: 'ing' + (item.done ? ' ok' : ''), title: item.done ? 'Ya se compró' : 'Falta comprarlo' }, item.done && icon('check', 'tiny'), item.name);
+          })) : h('span', { class: 'hint' }, 'Sin ingredientes de la lista. Toca el lápiz para elegirlos.'),
+        !meal.out && items.length ? h('span', { class: 'hint' }, bought === items.length ? 'Todo comprado para esta comida' : bought + ' de ' + items.length + ' ingredientes comprados') : null));
   }
 
   function renderMenu() {
     const now = bogotaNow();
-    const first = MENU[0].date;
-    const last = MENU[MENU.length - 1].date;
-    const today = MENU.find(function (d) { return d.date === now.date; });
-    const shown = MENU.find(function (d) { return d.date === menuDay; }) || today || (now.date < first ? MENU[0] : MENU[MENU.length - 1]);
+    const days = menuDays();
+    const leaf = h('div', { class: 'leaf', 'aria-hidden': 'true' },
+      h('small', null, dayPart(now.date, { month: 'short' }).replace('.', '')),
+      h('b', null, dayPart(now.date, { day: 'numeric' })),
+      h('span', null, dayPart(now.date, { weekday: 'short' }).replace('.', '')));
+    const clock = h('span', { class: 'hint clock' }, h('i', { class: 'pulse-dot' }), 'Hora de Colombia: ' + now.clock);
+    const addButton = function (date) {
+      return h('button', { type: 'button', class: 'ghost wide add-meal', onclick: function () { openMealDialog(null, date); } }, icon('plus', 'dark'), 'Agregar comida');
+    };
+    if (!days.length) {
+      return [
+        h('section', { class: 'card menu-hero' }, leaf, h('div', { class: 'menu-hero-text' }, h('strong', null, 'Todavía no hay menú'), h('span', null, 'Agrega la primera comida del paseo.'), clock)),
+        h('section', { class: 'card empty-state' }, icon('plate'), h('strong', null, 'El menú está vacío'), addButton(now.date)),
+      ];
+    }
+    const first = days[0].date;
+    const last = days[days.length - 1].date;
+    const today = days.find(function (d) { return d.date === now.date; });
+    const shown = days.find(function (d) { return d.date === menuDay; }) || today || (now.date < first ? days[0] : days[days.length - 1]);
 
-    // lo que viene: primera comida que no ha pasado
-    let coming = null;
-    MENU.forEach(function (d) { d.meals.forEach(function (m) { if (!coming && mealStatus(d, m, now) !== 'past') coming = { day: d, meal: m }; }); });
+    let coming = null; // primera comida que no ha pasado
+    days.forEach(function (d) { d.meals.forEach(function (m) { if (!coming && mealStatus(m, now) !== 'past') coming = m; }); });
 
     let headline;
     let sub;
     if (now.date < first) {
       const n = daysBetween(now.date, first);
       headline = n === 1 ? 'Falta 1 día para el paseo' : 'Faltan ' + n + ' días para el paseo';
-      sub = 'Empezamos el ' + dayPart(first, { weekday: 'long', day: 'numeric', month: 'long' }) + ' con ' + MENU[0].meals[0].title.toLowerCase() + '.';
+      sub = 'Empezamos el ' + dayPart(first, { weekday: 'long', day: 'numeric', month: 'long' }) + ' con ' + days[0].meals[0].title.toLowerCase() + '.';
     } else if (now.date > last) {
       headline = 'El paseo ya terminó';
       sub = 'Aquí queda el menú de recuerdo. ¡Qué buen parche!';
     } else {
-      headline = 'Día ' + (daysBetween(first, now.date) + 1) + ' de ' + MENU.length;
-      const isNow = coming && mealStatus(coming.day, coming.meal, now) === 'now';
+      headline = 'Día ' + (daysBetween(first, now.date) + 1) + ' de ' + (daysBetween(first, last) + 1);
+      const isNow = coming && mealStatus(coming, now) === 'now';
       sub = !coming ? 'Ya no quedan comidas por hacer.'
-        : (isNow ? 'Ahora: ' : coming.day.date === now.date ? 'Sigue: ' : 'Mañana: ') + MEALS[coming.meal.k].name.toLowerCase() + ' · ' + coming.meal.title;
+        : (isNow ? 'Ahora: ' : coming.date === now.date ? 'Sigue: ' : 'Después: ') + MEALS[coming.k].name.toLowerCase() + ' · ' + coming.title;
     }
 
-    const strip = h('div', { class: 'days', role: 'tablist', 'aria-label': 'Días del paseo' }, MENU.map(function (d) {
+    const strip = h('div', { class: 'days', role: 'tablist', 'aria-label': 'Días del paseo' }, days.map(function (d) {
       const cls = 'day' + (d === shown ? ' on' : '') + (d.date === now.date ? ' today' : '') + (d.date < now.date ? ' past' : '');
       return h('button', { type: 'button', class: cls, role: 'tab', 'aria-selected': String(d === shown), onclick: function () {
         menuDay = d.date;
@@ -1027,29 +1085,77 @@
       } },
         h('small', null, dayPart(d.date, { weekday: 'short' }).replace('.', '')),
         h('b', null, dayPart(d.date, { day: 'numeric' })),
-        h('span', { class: 'dots' }, d.meals.map(function (m) { return h('i', { class: mealStatus(d, m, now) }); })),
+        h('span', { class: 'dots' }, d.meals.map(function (m) { return h('i', { class: mealStatus(m, now) }); })),
         d.date === now.date && h('em', null, 'Hoy'));
     }));
 
     return [
-      h('section', { class: 'card menu-hero' },
-        h('div', { class: 'leaf', 'aria-hidden': 'true' },
-          h('small', null, dayPart(now.date, { month: 'short' }).replace('.', '')),
-          h('b', null, dayPart(now.date, { day: 'numeric' })),
-          h('span', null, dayPart(now.date, { weekday: 'short' }).replace('.', ''))),
-        h('div', { class: 'menu-hero-text' },
-          h('strong', null, headline),
-          h('span', null, sub),
-          h('span', { class: 'hint clock' }, h('i', { class: 'pulse-dot' }), 'Hora de Colombia: ' + now.clock))),
+      h('section', { class: 'card menu-hero' }, leaf,
+        h('div', { class: 'menu-hero-text' }, h('strong', null, headline), h('span', null, sub), clock)),
       strip,
       h('section', { class: 'card menu-day' + (shown.date === now.date ? ' is-today' : '') + (flash.has('menu') ? ' swap' : '') },
         h('h2', null, capFirst(dayPart(shown.date, { weekday: 'long', day: 'numeric', month: 'long' })),
           shown.date === now.date && h('span', { class: 'tag now' }, 'Hoy')),
         h('ul', { class: 'meals' }, shown.meals.map(function (m) {
-          return mealRow(shown, m, now, !!coming && coming.meal === m && coming.day === shown && mealStatus(shown, m, now) === 'next');
-        }))),
-      h('p', { class: 'hint center' }, 'Los ingredientes con visto bueno ya están marcados en la lista.'),
+          return mealRow(m, now, coming === m && mealStatus(m, now) === 'next');
+        })),
+        addButton(shown.date)),
+      h('p', { class: 'hint center' }, 'Toca el lápiz para cambiar una comida. Los ingredientes con visto bueno ya están marcados en la lista.'),
     ];
+  }
+
+  /** Abre el formulario de comida. @param {object|null} meal comida a editar, o null para una nueva @param {string} date día sugerido (AAAA-MM-DD) */
+  function openMealDialog(meal, date) {
+    editingMeal = meal;
+    $('mealHeading').textContent = meal ? 'Editar comida' : 'Nueva comida';
+    $('mealDate').value = meal ? meal.date : date;
+    const kind = $('mealKind');
+    const taken = state.meals.filter(function (m) { return m.date === date && m !== meal; }).map(function (m) { return m.k; });
+    const firstFree = Object.keys(MEALS).find(function (k) { return taken.indexOf(k) < 0; }) || 'des';
+    kind.replaceChildren.apply(kind, Object.keys(MEALS).map(function (k) {
+      return h('option', { value: k, selected: k === (meal ? meal.k : firstFree) }, MEALS[k].name);
+    }));
+    $('mealName').value = meal ? meal.title : '';
+    $('mealPax').textContent = String(meal ? meal.pax : state.people.length);
+    $('mealOut').value = meal ? meal.out : '';
+    $('mealIngBox').hidden = !!(meal && meal.out);
+    const chosen = new Set(meal ? meal.items : []);
+    const box = $('mealItems');
+    box.replaceChildren.apply(box, state.items.map(function (item) {
+      return h('label', { class: 'chip check small' }, h('input', { type: 'checkbox', value: item.id, checked: chosen.has(item.id) }), item.name);
+    }));
+    $('mealDelete').hidden = !meal;
+    $('mealError').textContent = '';
+    $('mealDialog').showModal();
+  }
+
+  function submitMeal(ev) {
+    ev.preventDefault();
+    const err = $('mealError');
+    const date = $('mealDate').value;
+    const k = $('mealKind').value;
+    const title = cleanText($('mealName').value, 60);
+    const out = $('mealOut').value === 'rest' || $('mealOut').value === 'dom' ? $('mealOut').value : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { err.textContent = 'Elige el día.'; return; }
+    if (!Object.prototype.hasOwnProperty.call(MEALS, k)) { err.textContent = 'Elige cuál comida es.'; return; }
+    if (!title) { err.textContent = 'Escribe qué se come.'; return; }
+    if (state.meals.some(function (m) { return m !== editingMeal && m.date === date && m.k === k; })) {
+      err.textContent = 'Ese día ya tiene ' + MEALS[k].name.toLowerCase() + '. Edita esa comida o elige otra.';
+      return;
+    }
+    const meal = editingMeal || { id: uid() };
+    meal.date = date;
+    meal.k = k;
+    meal.title = title;
+    meal.pax = Math.min(50, Math.max(1, Number($('mealPax').textContent) || 1));
+    meal.out = out;
+    meal.items = out ? [] : Array.from($('mealItems').querySelectorAll('input:checked')).map(function (i) { return i.value; });
+    if (!editingMeal) state.meals.push(meal);
+    flash.set(meal.id, editingMeal ? 'just-edited' : 'just-added');
+    menuDay = date;
+    $('mealDialog').close();
+    commit();
+    toast('Menú actualizado');
   }
 
   /* ---------- vista: facturas ---------- */
@@ -1537,6 +1643,22 @@
     setTopHeight();
     if (window.ResizeObserver) new ResizeObserver(setTopHeight).observe(topBar);
     setInterval(function () { if (tab === 'menu') renderSoon(); }, 60000); // el reloj y el "ahora" del menú
+    $('mealForm').addEventListener('submit', submitMeal);
+    $('mealCancel').addEventListener('click', function () { $('mealDialog').close(); });
+    $('mealOut').addEventListener('change', function () { $('mealIngBox').hidden = $('mealOut').value !== ''; });
+    const stepPax = function (delta) {
+      $('mealPax').textContent = String(Math.min(50, Math.max(1, (Number($('mealPax').textContent) || 1) + delta)));
+    };
+    $('paxMinus').addEventListener('click', function () { stepPax(-1); });
+    $('paxPlus').addEventListener('click', function () { stepPax(1); });
+    $('mealDelete').addEventListener('click', async function () {
+      const meal = editingMeal;
+      if (!meal || !await ask('¿Borrar "' + meal.title + '" del menú?')) return;
+      state.meals = state.meals.filter(function (m) { return m !== meal; });
+      $('mealDialog').close();
+      commit();
+      toast('Comida borrada');
+    });
     $('billForm').addEventListener('submit', submitBill);
     $('billCat').addEventListener('change', function () {
       const other = $('billCat').value === OTHER;

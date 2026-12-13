@@ -3,7 +3,7 @@
  * Sin SDK: lee con EventSource (eventos del servidor) y escribe con fetch (PATCH por entidad).
  *
  * Los datos de una sala viven en  <baseUrl>/parches/<sala>/data  como un árbol:
- *   { people: {id: {...}}, items: {id: {...}}, bills: {id: {...}}, transfers: {id: {...}} }
+ *   { people: {id: {...}}, items: {id: {...}}, bills: {id: {...}}, transfers: {id: {...}}, meals: {id: {...}}, cfg: {...} }
  * y las fotos en  <baseUrl>/parches/<sala>/photos/<clave>  (JPEG en base64).
  * Cada cambio se envía solo para la entidad que cambió, así dos personas pueden
  * marcar cosas distintas al mismo tiempo sin pisarse.
@@ -16,7 +16,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const COLLECTIONS = ['people', 'items', 'bills', 'transfers'];
+  const COLLECTIONS = ['people', 'items', 'bills', 'transfers', 'meals', 'cfg'];
   const UNSAFE = { __proto__: 1, constructor: 1, prototype: 1 };
 
   /**

@@ -6,7 +6,7 @@ Proyecto personal, sin servidor y sin dependencias: HTML, CSS y JavaScript puro.
 ## Qué hace
 
 - **Lista**: checklist por categorías. Al marcar algo queda la cara de quien lo compró. Si alguien agrega o cambia un producto, aparece un punto de su color y su nombre.
-- **Menú**: el plan de comidas día por día, con el día y la comida actuales resaltados según la hora de Colombia, y qué ingredientes ya se compraron.
+- **Menú**: el plan de comidas día por día, con el día y la comida actuales resaltados según la hora de Colombia, y qué ingredientes ya se compraron. Se edita desde el teléfono (agregar, cambiar o borrar comidas) y se sincroniza como el resto.
 - **Facturas**: valor, quién pagó, entre quiénes se divide y foto del recibo.
 - **Cuentas**: balance de cada persona y las transferencias mínimas para quedar a paz y salvo, con las fórmulas a la vista.
 - **Grupo**: nombres, íconos y fotos de las personas; enlace para compartir tu versión.

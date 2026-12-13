@@ -20,7 +20,7 @@
   <meta property="og:image:alt" content="Mercado del Parche: checklist de compras con los íconos del grupo">
   <meta property="og:locale" content="es_CO">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
   <header class="top">
@@ -89,6 +89,50 @@
     <button type="button" id="photoClose" class="primary">Cerrar</button>
   </dialog>
 
+  <dialog id="mealDialog">
+    <form id="mealForm" method="dialog" novalidate>
+      <h2 id="mealHeading">Nueva comida</h2>
+      <p class="hint">Los campos con * son obligatorios.</p>
+
+      <label for="mealDate">Día *</label>
+      <input id="mealDate" type="date" required>
+
+      <label for="mealKind">Comida *</label>
+      <div class="select"><select id="mealKind" required></select></div>
+
+      <label for="mealName">¿Qué se come? *</label>
+      <input id="mealName" type="text" maxlength="60" placeholder="Ej: Tacos de camarón" required>
+
+      <span class="flabel" id="mealPaxLabel">Personas *</span>
+      <div class="stepper" role="group" aria-labelledby="mealPaxLabel">
+        <button type="button" id="paxMinus" aria-label="Una persona menos">−</button>
+        <output id="mealPax" aria-live="polite">4</output>
+        <button type="button" id="paxPlus" aria-label="Una persona más">+</button>
+      </div>
+
+      <label for="mealOut">¿Dónde?</label>
+      <div class="select"><select id="mealOut">
+        <option value="">En la casa (se cocina)</option>
+        <option value="rest">Restaurante</option>
+        <option value="dom">Domicilio</option>
+      </select></div>
+
+      <fieldset id="mealIngBox">
+        <legend>Ingredientes de la lista</legend>
+        <p class="hint">Toca los productos que lleva. En el menú se verá cuáles ya se compraron.</p>
+        <div id="mealItems" class="chips pick"></div>
+      </fieldset>
+
+      <p id="mealError" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="mealDelete" class="link danger" hidden>Borrar</button>
+        <span class="spacer"></span>
+        <button type="button" id="mealCancel" class="ghost">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="itemDialog">
     <form id="itemForm" method="dialog" novalidate>
       <h2>Editar producto</h2>
@@ -114,9 +158,9 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=11"></script>
-  <script src="split.js?v=11"></script>
-  <script src="sync.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="config.js?v=12"></script>
+  <script src="split.js?v=12"></script>
+  <script src="sync.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
