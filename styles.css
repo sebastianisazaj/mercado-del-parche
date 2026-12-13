@@ -725,3 +725,14 @@ input[type=date] {
 .buyer-btn { border: 0; background: transparent; padding: 3px; margin: -3px; border-radius: 50%; flex: none; }
 .buyer-btn .avatar { display: grid; }
 .buyer-btn:hover .avatar, .buyer-btn:focus-visible .avatar { box-shadow: 0 0 0 2px var(--ember); }
+
+/* resaltado naranja al marcar/agregar/editar: redondeado, no un rectángulo */
+.item { position: relative; isolation: isolate; }
+.item.just-done, .item.just-edited { animation: none; }
+.item.just-added { animation: addIn .5s cubic-bezier(.2, .8, .2, 1); }
+.item.just-done::before, .item.just-added::before, .item.just-edited::before {
+  content: ""; position: absolute; z-index: -1; inset: 3px -8px; border-radius: 14px; pointer-events: none;
+  background: color-mix(in srgb, var(--ember) 22%, transparent);
+  animation: glowFade .9s ease-out forwards;
+}
+@keyframes glowFade { to { opacity: 0; } }
