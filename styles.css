@@ -712,3 +712,16 @@ input[type=date] {
   border: 0; background: transparent; color: var(--muted); font-size: 14px; text-align: left;
 }
 .acc-body .add { margin-top: 8px; animation: addIn .3s cubic-bezier(.2, .8, .2, 1); }
+
+/* ---------- acciones en grupo y comprador ---------- */
+.tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.progress .tools { margin-top: 12px; }
+.acc-body .tools { padding: 2px 0 8px; }
+.tool {
+  display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; font-size: 13px;
+  border: 1px solid var(--glass-border); background: color-mix(in srgb, var(--card) 45%, transparent); color: var(--ink);
+}
+.tool .ic { opacity: .8; }
+.buyer-btn { border: 0; background: transparent; padding: 3px; margin: -3px; border-radius: 50%; flex: none; }
+.buyer-btn .avatar { display: grid; }
+.buyer-btn:hover .avatar, .buyer-btn:focus-visible .avatar { box-shadow: 0 0 0 2px var(--ember); }

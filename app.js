@@ -827,19 +827,76 @@
   let openCats = null; // categorías desplegadas en este teléfono (no se sincroniza)
   let addingIn = null; // categoría con el formulario de agregar abierto
 
-  /** Abre el selector de "¿Quién eres?" (el avatar del encabezado). */
-  function openWhoDialog() {
+  /**
+   * Selector de persona dentro de la app.
+   * @param {string} title pregunta @param {string} hint texto de apoyo
+   * @param {string|null} current id de la persona marcada ahora @param {function(object)} onPick qué hacer con la elegida
+   */
+  function pickPerson(title, hint, current, onPick) {
+    $('whoTitle').textContent = title;
+    $('whoHint').textContent = hint;
     const list = $('whoList');
     list.replaceChildren.apply(list, state.people.map(function (p) {
-      return h('button', { type: 'button', class: 'chip' + (p.id === me ? ' on' : ''), 'aria-pressed': String(p.id === me), onclick: function () {
-        me = p.id;
-        localStorage.setItem(ME_KEY, me);
+      return h('button', { type: 'button', class: 'chip' + (p.id === current ? ' on' : ''), 'aria-pressed': String(p.id === current), onclick: function () {
         $('whoDialog').close();
-        render();
-        toast('Ahora eres ' + p.name);
+        onPick(p);
       } }, avatar(p, 'sm'), p.name);
     }));
     $('whoDialog').showModal();
+  }
+
+  /** Abre el selector de "¿Quién eres?" (el avatar del encabezado). */
+  function openWhoDialog() {
+    pickPerson('¿Quién eres?', 'Lo que marques, agregues o cambies queda con tu ícono.', me, function (p) {
+      me = p.id;
+      localStorage.setItem(ME_KEY, me);
+      render();
+      toast('Ahora eres ' + p.name);
+    });
+  }
+
+  /** Marca varios productos como comprados por una persona. @param {object[]} items productos @param {string} by id del comprador */
+  function markItems(items, by) {
+    items.forEach(function (i) { i.done = true; i.by = by; flash.set(i.id, 'just-done'); });
+    CATS.forEach(function (c) {
+      const mates = state.items.filter(function (i) { return i.cat === c.id; });
+      if (mates.length && items.some(function (i) { return i.cat === c.id; }) && mates.every(function (i) { return i.done; })) flash.set('cat:' + c.id, 'pop');
+    });
+    commit();
+    if (state.items.length && state.items.every(function (i) { return i.done; })) confetti();
+  }
+
+  function unmarkItems(items) {
+    items.forEach(function (i) { i.done = false; i.by = null; flash.set(i.id, 'just-undone'); });
+    commit();
+  }
+
+  /** Pregunta quién compró y lo cambia en los productos ya marcados. @param {object[]} items productos marcados @param {string} what de qué se trata, para el título */
+  function changeBuyer(items, what) {
+    const same = items.every(function (i) { return i.by === items[0].by; }) ? items[0].by : null;
+    pickPerson('¿Quién compró ' + what + '?', items.length === 1 ? 'Se cambia solo en este producto.' : 'Se cambia en los ' + items.length + ' productos ya marcados.', same, function (p) {
+      items.forEach(function (i) { i.by = p.id; flash.set(i.id, 'just-edited'); });
+      commit();
+      toast(items.length === 1 ? 'Comprador: ' + p.name : p.name + ' quedó como comprador de ' + items.length + ' productos');
+    });
+  }
+
+  /** Fila de acciones en grupo (toda la lista o una categoría). @param {object[]} items productos del grupo @param {string} what nombre del grupo @param {boolean} confirmMark pedir confirmación al marcar */
+  function bulkTools(items, what, confirmMark) {
+    const pending = items.filter(function (i) { return !i.done; });
+    const bought = items.filter(function (i) { return i.done; });
+    if (!items.length) return null;
+    return h('div', { class: 'tools' },
+      pending.length ? h('button', { type: 'button', class: 'tool', onclick: async function () {
+        const who = byId(me);
+        if (confirmMark && !await ask('Se marcan los ' + pending.length + ' productos que faltan como comprados por ' + who.name + '. ¿Seguro?')) return;
+        markItems(pending, me);
+      } }, icon('check', 'tiny'), 'Marcar todo') : null,
+      bought.length ? h('button', { type: 'button', class: 'tool', onclick: function () { changeBuyer(bought, what); } }, icon('pax', 'tiny'), 'Cambiar comprador') : null,
+      bought.length ? h('button', { type: 'button', class: 'tool', onclick: async function () {
+        if (!await ask('Se desmarcan ' + bought.length + ' productos de ' + what + ' y se borra quién los compró. ¿Seguro?')) return;
+        unmarkItems(bought);
+      } }, icon('x', 'tiny'), 'Desmarcar todo') : null);
   }
 
   function itemRow(item) {
@@ -863,7 +920,8 @@
         h('span', { class: 'iname' }, item.name,
           editor && h('span', { class: 'dot c' + editor.c, title: 'Agregado o cambiado por ' + editor.name })),
         item.qty && h('span', { class: 'iqty' }, item.qty)),
-      item.done && buyer && avatar(buyer, 'xs'),
+      item.done && h('button', { type: 'button', class: 'buyer-btn', title: 'Cambiar quién lo compró', 'aria-label': 'Cambiar quién compró ' + item.name,
+        onclick: function () { changeBuyer([item], item.name); } }, avatar(buyer, 'xs')),
       h('button', { type: 'button', class: 'icon more', title: 'Editar o quitar', 'aria-label': 'Editar o quitar ' + item.name,
         onclick: function () { editItem(item); } }, icon('dots')));
   }
@@ -952,7 +1010,8 @@
             h('strong', { class: 'ringtitle' }, done === total && total ? [icon('party'), ' ¡Mercado completo!'] : done + ' de ' + total + ' listos'),
             h('label', { class: 'switch' },
               h('input', { type: 'checkbox', checked: onlyPending, onchange: function (ev) { onlyPending = ev.target.checked; render(); } }),
-              'Mostrar solo lo que falta'))))];
+              'Mostrar solo lo que falta'))),
+        bulkTools(state.items, 'toda la lista', true))];
 
     CATS.forEach(function (cat) {
       const all = state.items.filter(function (i) { return i.cat === cat.id; });
@@ -975,6 +1034,7 @@
           icon('chev', 'chev')),
         h('div', { class: 'catbar' }, fill),
         open && h('div', { class: 'acc-body' + (flash.has('open:' + cat.id) ? ' opening' : '') },
+          bulkTools(all, cat.name, false),
           shown.length ? h('ul', null, shown.map(itemRow))
             : h('p', { class: 'hint acc-empty' }, all.length ? 'Todo comprado en esta categoría.' : 'Todavía no hay productos aquí.'),
           addingIn === cat.id ? addItemForm(cat)
