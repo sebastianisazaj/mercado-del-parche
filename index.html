@@ -20,7 +20,7 @@
   <meta property="og:image:alt" content="Mercado del Parche: checklist de compras con los íconos del grupo">
   <meta property="og:locale" content="es_CO">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
   <header class="top">
@@ -31,6 +31,7 @@
         <p id="subtitle">Lista, facturas y cuentas claras</p>
       </div>
       <span id="liveBadge" class="badge" hidden></span>
+      <button type="button" id="meBtn" class="me" aria-label="Cambiar quién eres" title="¿Quién eres?"></button>
       <button type="button" id="themeBtn" class="theme" aria-label="Cambiar entre modo claro y oscuro"></button>
     </div>
   </header>
@@ -140,12 +141,24 @@
       <input id="itemName" type="text" maxlength="80" required>
       <label for="itemQty">Cantidad</label>
       <input id="itemQty" type="text" maxlength="40" placeholder="Ej: 2 kg">
+      <p id="itemMeta" class="hint"></p>
       <p id="itemError" class="error" role="alert"></p>
       <div class="actions">
+        <button type="button" id="itemDelete" class="link danger">Quitar de la lista</button>
+        <span class="spacer"></span>
         <button type="button" id="itemCancel" class="ghost">Cancelar</button>
         <button type="submit" class="primary">Guardar</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="whoDialog" class="confirm">
+    <h2>¿Quién eres?</h2>
+    <p class="hint">Lo que marques, agregues o cambies queda con tu ícono.</p>
+    <div id="whoList" class="chips"></div>
+    <div class="actions">
+      <button type="button" id="whoClose" class="ghost">Cerrar</button>
+    </div>
   </dialog>
 
   <dialog id="confirmDialog" class="confirm">
@@ -158,9 +171,9 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=12"></script>
-  <script src="split.js?v=12"></script>
-  <script src="sync.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  <script src="config.js?v=13"></script>
+  <script src="split.js?v=13"></script>
+  <script src="sync.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

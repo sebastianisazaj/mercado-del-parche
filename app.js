@@ -646,6 +646,8 @@
       ['path', { fill: '#ff8a80', d: 'M23 4l1.600-1.600a1.600 1.600 0 0 1 2.300 0l2.700 2.700a1.600 1.600 0 0 1 0 2.300L28 9Z' }],
       ['path', { fill: '#cfd8dc', d: 'M21.500 5.500L23 4l5 5-1.500 1.500Z' }],
       ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: 0.6, d: 'M20 9l-11 11' }]],
+    dots: [['circle', { cx: 7, cy: 16, r: 2.4, fill: 'currentColor' }], ['circle', { cx: 16, cy: 16, r: 2.4, fill: 'currentColor' }], ['circle', { cx: 25, cy: 16, r: 2.4, fill: 'currentColor' }]],
+    chev: [['path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', d: 'M8 12l8 8 8-8' }]],
     x: [['path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 2.8, 'stroke-linecap': 'round', d: 'M9.500 9.500l13 13M22.500 9.500l-13 13' }]],
     plus: [['path', { fill: 'none', stroke: '#fff', 'stroke-width': 3.6, 'stroke-linecap': 'round', d: 'M16 7v18M7 16h18' }]],
     link: [
@@ -821,14 +823,23 @@
 
   /* ---------- vista: lista ---------- */
 
-  function whoRow() {
-    return h('section', { class: 'card who' },
-      h('h2', null, '¿Quién eres?'),
-      h('p', { class: 'hint' }, 'Lo que marques, agregues o cambies queda con tu cara.'),
-      h('div', { class: 'chips' }, state.people.map(function (p) {
-        return h('button', { type: 'button', class: 'chip' + (p.id === me ? ' on' + (flash.has('who') ? ' just-picked' : '') : ''), 'aria-pressed': String(p.id === me),
-          onclick: function () { me = p.id; localStorage.setItem(ME_KEY, me); flash.set('who', 'just-picked'); render(); } }, avatar(p, 'sm'), p.name);
-      })));
+  const OPEN_KEY = 'mercado-parche-abiertas';
+  let openCats = null; // categorías desplegadas en este teléfono (no se sincroniza)
+  let addingIn = null; // categoría con el formulario de agregar abierto
+
+  /** Abre el selector de "¿Quién eres?" (el avatar del encabezado). */
+  function openWhoDialog() {
+    const list = $('whoList');
+    list.replaceChildren.apply(list, state.people.map(function (p) {
+      return h('button', { type: 'button', class: 'chip' + (p.id === me ? ' on' : ''), 'aria-pressed': String(p.id === me), onclick: function () {
+        me = p.id;
+        localStorage.setItem(ME_KEY, me);
+        $('whoDialog').close();
+        render();
+        toast('Ahora eres ' + p.name);
+      } }, avatar(p, 'sm'), p.name);
+    }));
+    $('whoDialog').showModal();
   }
 
   function itemRow(item) {
@@ -844,28 +855,26 @@
         commit();
         if (item.done && state.items.every(function (i) { return i.done; })) confetti();
       } });
-    const row = h('li', { class: 'item' + (item.done ? ' done' : '') + (flash.has(item.id) ? ' ' + flash.get(item.id) : '') },
+    // Tocar la fila marca el producto; los tres puntos (o mantener presionado) abren editar y quitar.
+    return h('li', { class: 'item slim' + (item.done ? ' done' : '') + (flash.has(item.id) ? ' ' + flash.get(item.id) : ''),
+      oncontextmenu: function (ev) { ev.preventDefault(); editItem(item); } },
       check,
       h('label', { for: 'chk-' + item.id },
         h('span', { class: 'iname' }, item.name,
           editor && h('span', { class: 'dot c' + editor.c, title: 'Agregado o cambiado por ' + editor.name })),
-        h('span', { class: 'iqty' }, item.qty,
-          editor && h('span', { class: 'modby' }, (item.qty ? ' · ' : ''), icon('pencil', 'tiny'), ' ' + editor.name))),
-      item.done && buyer && avatar(buyer, 'sm'),
-      h('button', { type: 'button', class: 'icon', title: 'Editar', 'aria-label': 'Editar ' + item.name, onclick: function () { editItem(item); } }, icon('pencil')),
-      h('button', { type: 'button', class: 'icon', title: 'Quitar', 'aria-label': 'Quitar ' + item.name, onclick: async function () {
-        if (!await ask('¿Quitar "' + item.name + '" de la lista?')) return;
-        await leave(row);
-        state.items = state.items.filter(function (i) { return i !== item; });
-        commit();
-      } }, icon('x')));
-    return row;
+        item.qty && h('span', { class: 'iqty' }, item.qty)),
+      item.done && buyer && avatar(buyer, 'xs'),
+      h('button', { type: 'button', class: 'icon more', title: 'Editar o quitar', 'aria-label': 'Editar o quitar ' + item.name,
+        onclick: function () { editItem(item); } }, icon('dots')));
   }
 
   function editItem(item) {
     editingItem = item;
     $('itemName').value = item.name;
     $('itemQty').value = item.qty;
+    const editor = byId(item.mod);
+    const buyer = item.done ? byId(item.by) : null;
+    $('itemMeta').textContent = [editor && 'Agregado o cambiado por ' + editor.name + '.', buyer && 'Lo compró ' + buyer.name + '.'].filter(Boolean).join(' ');
     $('itemError').textContent = '';
     $('itemDialog').showModal();
   }
@@ -901,7 +910,7 @@
   }
 
   function addItemForm(cat) {
-    const name = h('input', { type: 'text', maxLength: MAX_TEXT, placeholder: 'Agregar a ' + cat.name + '…', 'aria-label': 'Producto nuevo en ' + cat.name });
+    const name = h('input', { type: 'text', maxLength: MAX_TEXT, placeholder: 'Producto', 'aria-label': 'Producto nuevo en ' + cat.name });
     const qty = h('input', { type: 'text', maxLength: 40, placeholder: 'Cant.', class: 'qty', 'aria-label': 'Cantidad' });
     return h('form', { class: 'add', onsubmit: function (ev) {
       ev.preventDefault();
@@ -911,18 +920,31 @@
       flash.set(id, 'just-added');
       state.items.push({ id: id, cat: cat.id, name: n, qty: cleanText(qty.value, 40), done: false, by: null, mod: me, o: Date.now() });
       commit();
+      focusAddInput();
     } }, name, qty, h('button', { type: 'submit', class: 'plus', 'aria-label': 'Agregar' }, icon('plus')));
+  }
+
+  function focusAddInput() {
+    setTimeout(function () { const input = document.querySelector('.acc.open form.add input'); if (input) input.focus(); }, 0);
   }
 
   function renderLista() {
     const total = state.items.length;
     const done = state.items.filter(function (i) { return i.done; }).length;
     const pct = total ? Math.round((done / total) * 100) : 0;
-    const ring = h('div', { class: 'ring', role: 'img', 'aria-label': pct + '% comprado' }, h('span', null, pct + '%'));
+    const ring = h('div', { class: 'ring sm', role: 'img', 'aria-label': pct + '% comprado' }, h('span', null, pct + '%'));
     ring.style.setProperty('--p', String(lastPct == null ? 0 : lastPct));
     nextFrame(function () { ring.style.setProperty('--p', String(pct)); });
     lastPct = pct;
-    const out = [whoRow(),
+
+    if (!openCats) { // primera vez: abre la primera categoría con cosas por comprar
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(OPEN_KEY)); } catch (e) { saved = null; }
+      const firstPending = CATS.find(function (c) { return state.items.some(function (i) { return i.cat === c.id && !i.done; }); });
+      openCats = new Set(Array.isArray(saved) ? saved.filter(function (x) { return typeof x === 'string'; }) : firstPending ? [firstPending.id] : []);
+    }
+
+    const out = [
       h('section', { class: 'card progress' },
         h('div', { class: 'ringrow' },
           ring,
@@ -930,19 +952,33 @@
             h('strong', { class: 'ringtitle' }, done === total && total ? [icon('party'), ' ¡Mercado completo!'] : done + ' de ' + total + ' listos'),
             h('label', { class: 'switch' },
               h('input', { type: 'checkbox', checked: onlyPending, onchange: function (ev) { onlyPending = ev.target.checked; render(); } }),
-              'Mostrar solo lo que falta'))),
-        h('p', { class: 'hint legend' }, h('span', { class: 'dot c0' }), ' = alguien lo agregó o lo cambió (el color y el nombre dicen quién).'))];
+              'Mostrar solo lo que falta'))))];
 
     CATS.forEach(function (cat) {
       const all = state.items.filter(function (i) { return i.cat === cat.id; });
       const shown = onlyPending ? all.filter(function (i) { return !i.done; }) : all;
       const catDone = all.filter(function (i) { return i.done; }).length;
-      if (onlyPending && !shown.length && all.length) return;
-      out.push(h('section', { class: 'card cat' },
-        h('h2', null, icon(cat.icon, 'cat-ic'), cat.name,
-          h('span', { class: 'count' + (all.length && catDone === all.length ? ' full' : '') + (flash.has('cat:' + cat.id) ? ' pop' : '') }, catDone + '/' + all.length)),
-        h('ul', null, shown.map(itemRow)),
-        addItemForm(cat)));
+      const complete = all.length > 0 && catDone === all.length;
+      if (onlyPending && complete) return;
+      const open = openCats.has(cat.id);
+      const fill = h('i');
+      fill.style.width = (all.length ? Math.round((catDone / all.length) * 100) : 0) + '%';
+      out.push(h('section', { class: 'card acc' + (open ? ' open' : '') + (complete ? ' complete' : '') },
+        h('button', { type: 'button', class: 'acc-head', 'aria-expanded': String(open), onclick: function () {
+          if (open) { openCats.delete(cat.id); if (addingIn === cat.id) addingIn = null; } else { openCats.add(cat.id); flash.set('open:' + cat.id, 'opening'); }
+          try { localStorage.setItem(OPEN_KEY, JSON.stringify(Array.from(openCats))); } catch (e) { /* sin espacio */ }
+          render();
+        } },
+          icon(cat.icon, 'cat-ic'),
+          h('span', { class: 'acc-name' }, cat.name),
+          h('span', { class: 'count' + (complete ? ' full' : '') + (flash.has('cat:' + cat.id) ? ' pop' : '') }, catDone + '/' + all.length),
+          icon('chev', 'chev')),
+        h('div', { class: 'catbar' }, fill),
+        open && h('div', { class: 'acc-body' + (flash.has('open:' + cat.id) ? ' opening' : '') },
+          shown.length ? h('ul', null, shown.map(itemRow))
+            : h('p', { class: 'hint acc-empty' }, all.length ? 'Todo comprado en esta categoría.' : 'Todavía no hay productos aquí.'),
+          addingIn === cat.id ? addItemForm(cat)
+            : h('button', { type: 'button', class: 'add-row', onclick: function () { addingIn = cat.id; render(); focusAddInput(); } }, icon('plus', 'dark tiny'), 'Agregar producto'))));
     });
     return out;
   }
@@ -1600,6 +1636,7 @@
     const left = state.items.filter(function (i) { return !i.done; }).length;
     $('subtitle').textContent = left ? 'Faltan ' + left + ' cosas por comprar' : 'Todo comprado. ¡A prender el asador!';
     document.querySelector('.tabs').style.setProperty('--i', String(TAB_ORDER.indexOf(tab)));
+    $('meBtn').replaceChildren(avatar(byId(me)));
     flash.clear();
   }
 
@@ -1629,6 +1666,7 @@
         const forward = TAB_ORDER.indexOf(b.dataset.tab) > TAB_ORDER.indexOf(tab);
         tab = b.dataset.tab;
         menuDay = null; // al volver al menú se muestra el día que toca
+        addingIn = null;
         render();
         $('scroller').scrollTo(0, 0);
         const view = $('view'); // reinicia la animación de entrada
@@ -1671,6 +1709,17 @@
     $('billCancel').addEventListener('click', function () { $('billDialog').close(); });
     $('itemForm').addEventListener('submit', submitItem);
     $('itemCancel').addEventListener('click', function () { $('itemDialog').close(); });
+    $('itemDelete').addEventListener('click', async function () {
+      const item = editingItem;
+      if (!item || !await ask('¿Quitar "' + item.name + '" de la lista?')) return;
+      $('itemDialog').close();
+      const box = document.getElementById('chk-' + item.id);
+      if (box) await leave(box.closest('li'));
+      state.items = state.items.filter(function (i) { return i !== item; });
+      commit();
+    });
+    $('meBtn').addEventListener('click', openWhoDialog);
+    $('whoClose').addEventListener('click', function () { $('whoDialog').close(); });
     $('confirmYes').addEventListener('click', function () { $('confirmDialog').close('yes'); });
     $('confirmNo').addEventListener('click', function () { $('confirmDialog').close('no'); });
     $('photoClose').addEventListener('click', function () { $('photoDialog').close(); });
