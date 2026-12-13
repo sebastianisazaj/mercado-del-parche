@@ -18,7 +18,7 @@
   const FIREBASE_URL = String((window.MERCADO_CONFIG || {}).firebaseUrl || '').replace(/\/+$/, '');
   // Sala fija (config.js): si existe, el enlace normal de la app entra directo a esa lista en vivo.
   const DEFAULT_ROOM = /^[a-z0-9]{16,40}$/.test(String((window.MERCADO_CONFIG || {}).defaultRoom || '')) ? window.MERCADO_CONFIG.defaultRoom : '';
-  const TAB_ORDER = ['lista', 'facturas', 'cuentas', 'grupo'];
+  const TAB_ORDER = ['lista', 'menu', 'facturas', 'cuentas', 'grupo'];
   const MAX_TEXT = 80;
   const MAX_AMOUNT = 1e9;
   const COLORS = 8;
@@ -659,6 +659,27 @@
       ['rect', { x: 24, y: 20, width: 3, height: 3, rx: 0.6, fill: '#ffd43b', transform: 'rotate(20 25.5 21.5)' }],
       ['path', { fill: 'none', stroke: '#ff4d8d', 'stroke-width': 1.8, 'stroke-linecap': 'round', d: 'M17 12c1-2.500 3-3.500 5.500-3' }],
       ['path', { fill: 'none', stroke: '#5c7cfa', 'stroke-width': 1.8, 'stroke-linecap': 'round', d: 'M20 15.500c2.500-.5 4.500.5 5.500 2.500' }]],
+    sunrise: [
+      ['defs', {}, [grad('radialGradient', 'srBody', { cx: 0.4, cy: 0.9, r: 0.9 }, [[0, '#fff3a6'], [0.6, '#ffb300'], [1, '#f76707']])]],
+      ['path', { fill: 'none', stroke: '#ffb300', 'stroke-width': 2.6, 'stroke-linecap': 'round', d: 'M16 4.500v3.500M6 9.500l2.500 2.500M26 9.500l-2.500 2.500M2.500 19.500h3.500M26 19.500h3.500' }],
+      ['path', { fill: 'url(#srBody)', d: 'M8 21a8 8 0 0 1 16 0Z' }],
+      ['path', { fill: 'none', stroke: '#f08c00', 'stroke-width': 2.6, 'stroke-linecap': 'round', d: 'M4 24.500h24M10 28.500h12' }]],
+    plate: [
+      ['circle', { cx: 16, cy: 17, r: 9.5, fill: '#f8f9fa', stroke: '#ced4da', 'stroke-width': 1.2 }],
+      ['circle', { cx: 16, cy: 17, r: 5.8, fill: '#fff', stroke: '#e9ecef', 'stroke-width': 1.2 }],
+      ['path', { fill: 'none', stroke: '#868e96', 'stroke-width': 2.2, 'stroke-linecap': 'round', d: 'M4.500 4v7M2.500 4v5a2 2 0 0 0 4 0V4M4.500 11.500V28' }],
+      ['path', { fill: '#adb5bd', stroke: '#868e96', 'stroke-width': 1.6, 'stroke-linejoin': 'round', d: 'M28 4c-2 2-3 5-3 9.500h3Z' }],
+      ['path', { fill: 'none', stroke: '#868e96', 'stroke-width': 2.2, 'stroke-linecap': 'round', d: 'M28 13.500V28' }]],
+    bag: [
+      ['defs', {}, [grad('linearGradient', 'bgBody', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#ffc078'], [1, '#e8590c']])]],
+      ['path', { fill: 'none', stroke: '#8a3d06', 'stroke-width': 2.4, 'stroke-linecap': 'round', d: 'M11.500 13v-3.500a4.500 4.500 0 0 1 9 0V13' }],
+      ['path', { fill: 'url(#bgBody)', d: 'M7.500 11h17l1.500 15a2.200 2.200 0 0 1-2.200 2.400H8.200A2.200 2.200 0 0 1 6 26Z' }],
+      ['path', { fill: 'none', stroke: '#fff', 'stroke-width': 2, 'stroke-linecap': 'round', opacity: 0.85, d: 'M12 19.500c1 2.500 2.300 3.500 4 3.500s3-1 4-3.500' }]],
+    pax: [
+      ['circle', { cx: 12, cy: 11, r: 5, fill: 'currentColor' }],
+      ['path', { fill: 'currentColor', d: 'M3 27c0-5.500 4-9 9-9s9 3.500 9 9Z' }],
+      ['circle', { cx: 23, cy: 12, r: 3.800, fill: 'currentColor', opacity: 0.55 }],
+      ['path', { fill: 'currentColor', opacity: 0.55, d: 'M22 18.200c4 .2 7 3.300 7 8.800h-6c0-3.500-1-6.500-3-8.300.6-.3 1.300-.5 2-.5Z' }]],
     sun: [
       ['defs', {}, [grad('radialGradient', 'snBody', { cx: 0.38, cy: 0.32, r: 0.8 }, [[0, '#fff9c4'], [0.6, '#ffc107'], [1, '#f08c00']])]],
       ['path', { fill: 'none', stroke: '#ffb300', 'stroke-width': 2.8, 'stroke-linecap': 'round', d: 'M16 2v4M16 26v4M2 16h4M26 16h4M6.100 6.100l2.800 2.800M23.100 23.100l2.800 2.800M6.100 25.900l2.800-2.800M23.100 8.900l2.800-2.800' }],
@@ -728,6 +749,7 @@
 
   // Íconos de la barra inferior: trazo simple que toma el color del texto (sirve en claro y oscuro).
   const DOCK_ICONS = {
+    menu: [['path', { d: 'M4 3v6.500a2.500 2.500 0 0 0 2.500 2.500h1a2.500 2.500 0 0 0 2.500-2.500V3M7 3v18M20 14V3a5 5 0 0 0-4.500 5v4.500a1.500 1.500 0 0 0 1.500 1.500h3Zm0 0v7' }]],
     list: [['path', { d: 'M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M11 6h10M11 12h10M11 18h10' }]],
     receipt: [['path', { d: 'M5 3v18l2.300-1.500L9.700 21 12 19.500 14.300 21l2.400-1.500L19 21V3ZM9 8h6M9 12h6' }]],
     scale: [['path', { d: 'M12 4v16M8 20h8M4 7h16M6 7l-3 7a3 3 0 0 0 6 0ZM18 7l-3 7a3 3 0 0 0 6 0Z' }]],
@@ -897,6 +919,139 @@
     return out;
   }
 
+  /* ---------- vista: menú ---------- */
+
+  const TRIP_TZ = 'America/Bogota'; // todas las fechas y horas del menú se leen en hora de Colombia
+  const MEALS = { des: { name: 'Desayuno', icon: 'sunrise', order: 0 }, alm: { name: 'Almuerzo', icon: 'sun', order: 1 }, com: { name: 'Comida', icon: 'moon', order: 2 } };
+  const BREAKFAST = [['Huevos', 'i7'], ['Jamón', 'i6'], ['Milo', 'i15'], ['Leche', 'i8'], ['Arepas', 'i11']];
+  // Cada ingrediente es [nombre, id del producto en la lista] para mostrar si ya se compró.
+  const MENU = [
+    { date: '2026-12-18', meals: [
+      { k: 'com', pax: 4, title: 'Spaghetti a la boloñesa', items: [['Pasta spaghetti', 'i16'], ['Salsa boloñesa de tarro', 'i17']] }] },
+    { date: '2026-12-19', meals: [
+      { k: 'des', pax: 4, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST },
+      { k: 'alm', pax: 5, title: 'Hamburguesas', items: [['Carne de hamburguesa', 'i5'], ['Pan de hamburguesa', 'i13'], ['Queso en lonchas', 'i10'], ['Lechuga', 'i24'], ['Tomate', 'i23'], ['Cebolla roja', 'i21']] },
+      { k: 'com', pax: 6, title: 'Asado de punta de anca', items: [['Punta de anca', 'i0'], ['Chorizo', 'i2'], ['Queso para asar', 'i9']] }] },
+    { date: '2026-12-20', meals: [
+      { k: 'des', pax: 6, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST },
+      { k: 'alm', pax: 6, title: 'Tacos de camarón', items: [['Camarones', 'i4'], ['Diente de ajo', 'i22'], ['Tortillas', 'i14'], ['Aguacate hass maduro', 'i19'], ['Cebolla roja', 'i21'], ['Ajo en polvo', 'i18']] },
+      { k: 'com', pax: 6, title: 'Asado de costillas', items: [['Costillas', 'i1'], ['Morcilla', 'i3'], ['Chorizo', 'i2'], ['Arepas con queso', 'i12']] }] },
+    { date: '2026-12-21', meals: [
+      { k: 'des', pax: 5, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST },
+      { k: 'alm', pax: 5, title: 'Alejandría Restaurante', out: ['plate', 'Restaurante'] },
+      { k: 'com', pax: 4, title: 'Nutria Domis', out: ['bag', 'Domicilio'] }] },
+    { date: '2026-12-22', meals: [
+      { k: 'des', pax: 4, title: 'Huevos con jamón, Milo y arepas', items: BREAKFAST }] },
+  ];
+  let menuDay = null; // día elegido en la tira; null = el que toque según la fecha
+
+  /** Fecha y hora actuales en Colombia. @returns {{date:string, hour:number, clock:string}} date como AAAA-MM-DD */
+  function bogotaNow() {
+    const now = new Date();
+    const parts = {};
+    new Intl.DateTimeFormat('en-CA', { timeZone: TRIP_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+      .formatToParts(now).forEach(function (p) { parts[p.type] = p.value; });
+    return { date: parts.year + '-' + parts.month + '-' + parts.day, hour: Number(parts.hour) % 24,
+      clock: new Intl.DateTimeFormat('es-CO', { timeZone: TRIP_TZ, hour: 'numeric', minute: '2-digit' }).format(now) };
+  }
+
+  const dayPart = function (date, opts) { return new Intl.DateTimeFormat('es-CO', Object.assign({ timeZone: 'UTC' }, opts)).format(new Date(date + 'T12:00:00Z')); };
+  const capFirst = function (text) { return text.charAt(0).toUpperCase() + text.slice(1); };
+  const daysBetween = function (a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000); };
+  const slotNow = function (hour) { return hour < 11 ? 0 : hour < 16 ? 1 : 2; }; // desayuno, almuerzo, comida
+
+  /** Estado de una comida frente al momento actual. @returns {'past'|'now'|'next'} */
+  function mealStatus(day, meal, now) {
+    if (day.date < now.date) return 'past';
+    if (day.date > now.date) return 'next';
+    const slot = slotNow(now.hour);
+    return MEALS[meal.k].order < slot ? 'past' : MEALS[meal.k].order === slot ? 'now' : 'next';
+  }
+
+  function mealRow(day, meal, now, upNext) {
+    const info = MEALS[meal.k];
+    const status = mealStatus(day, meal, now);
+    const bought = (meal.items || []).filter(function (it) { const item = state.items.find(function (i) { return i.id === it[1]; }); return item && item.done; }).length;
+    return h('li', { class: 'meal ' + status },
+      h('span', { class: 'meal-node' }, icon(info.icon)),
+      h('div', { class: 'meal-body' },
+        h('div', { class: 'row' },
+          h('span', { class: 'meal-kind' }, info.name,
+            status === 'now' && h('span', { class: 'tag now' }, 'Ahora'),
+            upNext && h('span', { class: 'tag' }, 'Sigue'),
+            status === 'past' && h('span', { class: 'tag done' }, 'Listo')),
+          h('span', { class: 'pax', title: meal.pax + ' personas' }, icon('pax', 'tiny'), meal.pax)),
+        h('strong', { class: 'meal-title' }, meal.title),
+        meal.out ? h('div', { class: 'ings' }, h('span', { class: 'ing out' }, icon(meal.out[0], 'tiny'), meal.out[1]))
+          : h('div', { class: 'ings' }, meal.items.map(function (it) {
+            const item = state.items.find(function (i) { return i.id === it[1]; });
+            const ok = !!item && item.done;
+            return h('span', { class: 'ing' + (ok ? ' ok' : ''), title: ok ? 'Ya se compró' : 'Falta comprarlo' }, ok && icon('check', 'tiny'), it[0]);
+          })),
+        meal.items && h('span', { class: 'hint' }, bought === meal.items.length ? 'Todo comprado para esta comida' : bought + ' de ' + meal.items.length + ' ingredientes comprados')));
+  }
+
+  function renderMenu() {
+    const now = bogotaNow();
+    const first = MENU[0].date;
+    const last = MENU[MENU.length - 1].date;
+    const today = MENU.find(function (d) { return d.date === now.date; });
+    const shown = MENU.find(function (d) { return d.date === menuDay; }) || today || (now.date < first ? MENU[0] : MENU[MENU.length - 1]);
+
+    // lo que viene: primera comida que no ha pasado
+    let coming = null;
+    MENU.forEach(function (d) { d.meals.forEach(function (m) { if (!coming && mealStatus(d, m, now) !== 'past') coming = { day: d, meal: m }; }); });
+
+    let headline;
+    let sub;
+    if (now.date < first) {
+      const n = daysBetween(now.date, first);
+      headline = n === 1 ? 'Falta 1 día para el paseo' : 'Faltan ' + n + ' días para el paseo';
+      sub = 'Empezamos el ' + dayPart(first, { weekday: 'long', day: 'numeric', month: 'long' }) + ' con ' + MENU[0].meals[0].title.toLowerCase() + '.';
+    } else if (now.date > last) {
+      headline = 'El paseo ya terminó';
+      sub = 'Aquí queda el menú de recuerdo. ¡Qué buen parche!';
+    } else {
+      headline = 'Día ' + (daysBetween(first, now.date) + 1) + ' de ' + MENU.length;
+      const isNow = coming && mealStatus(coming.day, coming.meal, now) === 'now';
+      sub = !coming ? 'Ya no quedan comidas por hacer.'
+        : (isNow ? 'Ahora: ' : coming.day.date === now.date ? 'Sigue: ' : 'Mañana: ') + MEALS[coming.meal.k].name.toLowerCase() + ' · ' + coming.meal.title;
+    }
+
+    const strip = h('div', { class: 'days', role: 'tablist', 'aria-label': 'Días del paseo' }, MENU.map(function (d) {
+      const cls = 'day' + (d === shown ? ' on' : '') + (d.date === now.date ? ' today' : '') + (d.date < now.date ? ' past' : '');
+      return h('button', { type: 'button', class: cls, role: 'tab', 'aria-selected': String(d === shown), onclick: function () {
+        menuDay = d.date;
+        flash.set('menu', 'swap');
+        render();
+      } },
+        h('small', null, dayPart(d.date, { weekday: 'short' }).replace('.', '')),
+        h('b', null, dayPart(d.date, { day: 'numeric' })),
+        h('span', { class: 'dots' }, d.meals.map(function (m) { return h('i', { class: mealStatus(d, m, now) }); })),
+        d.date === now.date && h('em', null, 'Hoy'));
+    }));
+
+    return [
+      h('section', { class: 'card menu-hero' },
+        h('div', { class: 'leaf', 'aria-hidden': 'true' },
+          h('small', null, dayPart(now.date, { month: 'short' }).replace('.', '')),
+          h('b', null, dayPart(now.date, { day: 'numeric' })),
+          h('span', null, dayPart(now.date, { weekday: 'short' }).replace('.', ''))),
+        h('div', { class: 'menu-hero-text' },
+          h('strong', null, headline),
+          h('span', null, sub),
+          h('span', { class: 'hint clock' }, h('i', { class: 'pulse-dot' }), 'Hora de Colombia: ' + now.clock))),
+      strip,
+      h('section', { class: 'card menu-day' + (shown.date === now.date ? ' is-today' : '') + (flash.has('menu') ? ' swap' : '') },
+        h('h2', null, capFirst(dayPart(shown.date, { weekday: 'long', day: 'numeric', month: 'long' })),
+          shown.date === now.date && h('span', { class: 'tag now' }, 'Hoy')),
+        h('ul', { class: 'meals' }, shown.meals.map(function (m) {
+          return mealRow(shown, m, now, !!coming && coming.meal === m && coming.day === shown && mealStatus(shown, m, now) === 'next');
+        }))),
+      h('p', { class: 'hint center' }, 'Los ingredientes con visto bueno ya están marcados en la lista.'),
+    ];
+  }
+
   /* ---------- vista: facturas ---------- */
 
   function billCard(bill) {
@@ -911,36 +1066,57 @@
     } else {
       thumb = h('div', { class: 'thumb empty', title: bill.hasPhoto ? 'La foto está en el teléfono de quien la subió' : 'Sin foto' }, icon(bill.hasPhoto ? 'camera' : 'receipt'));
     }
-    const card = h('article', { class: 'card bill' + (flash.has(bill.id) ? ' ' + flash.get(bill.id) : '') },
-      thumb,
-      h('div', { class: 'body' },
-        h('div', { class: 'row' }, h('strong', null, bill.desc), h('strong', { class: 'amount' }, fmt(bill.amount))),
-        h('div', { class: 'paid' }, avatar(payer, 'sm'), 'Pagó ' + (payer ? payer.name : '?')),
-        h('div', { class: 'formula' }, fmt(bill.amount) + ' ÷ ' + bill.participants.length + ' = ' + fmt(share) + ' c/u'),
-        h('div', { class: 'row' },
+    const when = bill.date ? new Intl.DateTimeFormat('es-CO', { timeZone: TRIP_TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(bill.date)) : '';
+    const card = h('article', { class: 'card ticket' + (flash.has(bill.id) ? ' ' + flash.get(bill.id) : '') },
+      h('div', { class: 'ticket-top' },
+        thumb,
+        h('div', { class: 'ticket-main' },
+          when && h('span', { class: 'ticket-date' }, when),
+          h('strong', { class: 'ticket-title' }, bill.desc),
+          h('div', { class: 'paid' }, avatar(payer, 'sm'), 'Pagó ' + (payer ? payer.name : '?')),
+          h('strong', { class: 'ticket-amount' }, fmt(bill.amount)))),
+      h('div', { class: 'perf', 'aria-hidden': 'true' }),
+      h('div', { class: 'ticket-bottom' },
+        h('div', { class: 'ticket-split' },
           h('div', { class: 'stack' }, bill.participants.map(function (id) { return avatar(byId(id), 'xs'); })),
-          h('div', null,
-            h('button', { type: 'button', class: 'link', onclick: function () { openBillDialog(bill); } }, 'Editar'),
-            h('button', { type: 'button', class: 'link danger', onclick: async function () {
-              if (!await ask('¿Borrar la factura "' + bill.desc + '"? No se puede deshacer.')) return;
-              await leave(card);
-              state.bills = state.bills.filter(function (b) { return b !== bill; });
-              deletePhoto('b:' + bill.id);
-              commit();
-            } }, 'Borrar')))));
+          h('span', { class: 'share-pill', title: fmt(bill.amount) + ' ÷ ' + bill.participants.length + ' = ' + fmt(share) },
+            '÷ ' + bill.participants.length + ' = ', h('b', null, fmt(share)), ' c/u')),
+        h('div', { class: 'ticket-actions' },
+          h('button', { type: 'button', class: 'icon', title: 'Editar', 'aria-label': 'Editar factura ' + bill.desc, onclick: function () { openBillDialog(bill); } }, icon('pencil')),
+          h('button', { type: 'button', class: 'icon danger', title: 'Borrar', 'aria-label': 'Borrar factura ' + bill.desc, onclick: async function () {
+            if (!await ask('¿Borrar la factura "' + bill.desc + '"? No se puede deshacer.')) return;
+            await leave(card);
+            state.bills = state.bills.filter(function (b) { return b !== bill; });
+            deletePhoto('b:' + bill.id);
+            commit();
+          } }, icon('x')))));
     return card;
   }
 
   function renderFacturas() {
     const total = state.bills.reduce(function (s, b) { return s + b.amount; }, 0);
     const bills = state.bills.slice().sort(function (a, b) { return b.date - a.date; });
+    const paid = {};
+    bills.forEach(function (b) { paid[b.payer] = (paid[b.payer] || 0) + b.amount; });
+    const payers = state.people.filter(function (p) { return paid[p.id]; }).sort(function (a, b) { return paid[b.id] - paid[a.id]; });
     return [
-      h('section', { class: 'card hero' },
+      h('section', { class: 'card hero bills-hero' },
         h('span', { class: 'hint' }, 'Total en facturas'),
         counter('facturas', total),
+        h('span', { class: 'hint' }, bills.length + (bills.length === 1 ? ' factura' : ' facturas') + ' · ' + fmt(total / state.people.length) + ' por persona si todo se divide igual'),
+        payers.length ? h('div', { class: 'paybar', role: 'img', 'aria-label': 'Cuánto pagó cada persona' }, payers.map(function (p) {
+          const seg = h('span', { class: 'seg c' + p.c, title: p.name + ': ' + fmt(paid[p.id]) });
+          seg.style.flexGrow = String(paid[p.id]);
+          return seg;
+        })) : null,
+        payers.length ? h('div', { class: 'paylegend' }, payers.map(function (p) {
+          return h('span', { class: 'payer' }, avatar(p, 'xs'), p.name, h('b', null, fmt(paid[p.id])));
+        })) : null,
         h('button', { type: 'button', class: 'primary wide', onclick: function () { openBillDialog(null); } }, icon('plus'), 'Nueva factura')),
       bills.length ? bills.map(billCard)
-        : h('p', { class: 'empty-note' }, 'Todavía no hay facturas. Cuando alguien pague algo, que le tome foto al recibo y la suba aquí.'),
+        : h('section', { class: 'card empty-state' }, icon('receipt'),
+          h('strong', null, 'Todavía no hay facturas'),
+          h('span', { class: 'hint' }, 'Cuando alguien pague algo, que le tome foto al recibo y la suba aquí.')),
     ];
   }
 
@@ -1307,7 +1483,7 @@
 
   /* ---------- render y arranque ---------- */
 
-  const VIEWS = { lista: renderLista, facturas: renderFacturas, cuentas: renderCuentas, grupo: renderGrupo };
+  const VIEWS = { lista: renderLista, menu: renderMenu, facturas: renderFacturas, cuentas: renderCuentas, grupo: renderGrupo };
 
   function render() {
     pendingRender = false;
@@ -1346,6 +1522,7 @@
         if (b.dataset.tab === tab) return;
         const forward = TAB_ORDER.indexOf(b.dataset.tab) > TAB_ORDER.indexOf(tab);
         tab = b.dataset.tab;
+        menuDay = null; // al volver al menú se muestra el día que toca
         render();
         $('scroller').scrollTo(0, 0);
         const view = $('view'); // reinicia la animación de entrada
@@ -1359,6 +1536,7 @@
     const setTopHeight = function () { document.documentElement.style.setProperty('--top-h', topBar.offsetHeight + 'px'); };
     setTopHeight();
     if (window.ResizeObserver) new ResizeObserver(setTopHeight).observe(topBar);
+    setInterval(function () { if (tab === 'menu') renderSoon(); }, 60000); // el reloj y el "ahora" del menú
     $('billForm').addEventListener('submit', submitBill);
     $('billCat').addEventListener('change', function () {
       const other = $('billCat').value === OTHER;
